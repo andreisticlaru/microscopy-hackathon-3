@@ -15,19 +15,26 @@ So the split is by whole share, not by day.
 - Raw public data: 164 training and 7 test image and mask pairs. The challenge names a prepared split of 143 train, 20 validation, 7 internal test. Which 20 are validation is not known to us, and the prepared subset is not public.
 - 250 USD of Claude API credits for the agent tracks.
 
-## Three agreements, made before anyone starts
-1. Same folders and file names.
-2. Same judge: one script, a folder of predicted maps in, one scores file out. Every number in the project comes from it.
-3. Same logbook: one row per experiment (who or which agent, idea, source, change, score, GPU time, human time, LLM tokens and cost).
+## Who has which background
+- Andrei and Daniel: final semester of the Informatics bachelor at TU Wien. They carry the heavy programming.
+- David: Electrical Engineering and Computer Science, a little programming. He holds the API credits.
+- Nick: management, no programming. He owns everything that is not code.
+
+## Order that cannot change
+Split file, then scoring script, then B0, then the agent loop. Andrei's first two jobs block everyone else.
 
 ## Four shares
-1. Data and judge (suggested: Andrei, fully online). Sort the data into train, validation and test, check for leaks, write the judge script, later the results table and figures.
-2. First model and human track (suggested: Daniel, he set up the GPU hub). Build the common starting model B0, then improve it by hand as track B1, and write the limits section.
-3. AI agent loop (suggested: Nick). Build the loop where one LLM plans, runs, checks and repeats as track B2, and make the 2 minute video.
-4. AI team and the story (suggested: David). Track B3, which reuses the loop of share 3 but picks an LLM per job, the AI-use log, the plain explanation of the steel, and the written summary.
+1. Data and scoring script (Andrei). Split the 170 images into 143 train, 20 validation and 7 test and save the list in a file. Write the one script that scores every result: per-phase IoU and martensite share error. At the end, run the final test once and build the results table and the error map figures.
+2. Training (Daniel). Train the common starting model B0 on the V100, three times with different seeds, so we know how much scores move by chance. Improve it by hand as track B1. Save the weights and make the notebook that runs without a paid API.
+3. AI agent tracks (David). Build the loop where an LLM proposes a change, Daniel's training code runs it and Andrei's script scores it. Run B2 with one LLM and B3 with an LLM per job. Log tokens and cost per call. Make the 2 minute video.
+4. Logbook and writing (Nick). One row per experiment: who or which agent, idea, source paper, change, score, GPU time, human time, LLM cost. Write the 1 to 2 page summary and the talk. Ask the organisers for the prepared split. Stop new features at Thursday 12:00.
+
+## Two rules still to agree
+- How many tries each track gets. It must be the same for B1, B2 and B3.
+- What AI help Daniel may use in B1.
 
 ## Minimum scope
-Two logged experiments per track B1, B2, B3 on top of B0. Final test set touched once.
+B0 with three seeds, then two logged experiments per track B1, B2, B3 on top of B0. Final test set touched once.
 
 ## Join at the end
-All four results go through the same judge, into one results table, then figures, summary, video and submission.
+All four results go through the same scoring script, into one results table, then figures, summary, video and submission.
