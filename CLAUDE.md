@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Team project for **Microscopy Hackathon 3** (ML for microscopy), Dec 15–17, 2026. Team of 4. The challenge is chosen from the Miro board; record it under "Our project" below once we decide.
+Team project for **Microscopy Hackathon 3** (ML for microscopy), Dec 15–17, 2026. Team of 4, Group 6. The challenge is chosen from the Miro board; record it under "Our project" below once we decide.
 
 ## Hard constraints
 
@@ -95,8 +95,8 @@ python scripts/make_figures.py      # writes figures/
 ## Our project
 
 - **Team:** David, Andrei, Nick, Daniel
-- **Challenge:** _TBD (number + title from Miro)_
-- **Challenge repo / dataset:** _TBD_
+- **Challenge:** 1.21, Agent-Guided Model Design and Optimization for Phase Segmentation in Multiphase Steels (Heeju Ahn, SKKU). Chosen Dec 15. Data: DP800 benchmark of 170 SEM image and mask pairs (143 train, 20 validation, 7 internal test), labels ferrite, martensite and ignore. Deliver phase maps and phase-area fractions, and compare a common baseline (B0) with researcher-led (B1), single-LLM agent (B2) and task-dependent LLM selection (B3) on accuracy, phase-fraction error, researcher effort, run time and LLM resource use. Full text is in `Microscopy Hackathon 3.csv`, the short entry in [docs/challenges.md](docs/challenges.md).
+- **Challenge repo / dataset:** everything sorted by source in [topic/](topic/README.md) (proposal, Zenodo record, paper, contact). The prepared 170-pair subset is not public yet.
 - **Approach:** _TBD_
 - **Roles:** _TBD_
 - **Git:** work on branches (`<name>/<topic>`), merge to `main` through pull requests. Nobody force-pushes `main`.

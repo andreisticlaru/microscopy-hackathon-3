@@ -1,6 +1,6 @@
 # Microscopy Hackathon 3 — Team Workspace
 
-Shared reference for our team of 4. Source: https://kaliningroup.github.io/mic_hackathon_3/ and its subpages (read 2026-12-15).
+Shared reference for our team of 4 (Group 6). Source: https://kaliningroup.github.io/mic_hackathon_3/ and its subpages (read 2026-12-15).
 
 ## Most important
 
@@ -14,6 +14,7 @@ Shared reference for our team of 4. Source: https://kaliningroup.github.io/mic_h
 
 | Path | What's in it |
 |---|---|
+| [topic/](topic/README.md) | **Our challenge (1.21)**: everything we know, sorted by source (Miro, GitHub, Zenodo, paper, contact) |
 | [docs/challenges.md](docs/challenges.md) | All 64 challenges from the Miro board (full text in `Microscopy Hackathon 3.csv`) |
 | [docs/how-it-works.md](docs/how-it-works.md) | How to pick a challenge, the Slack channels, the Miro team card |
 | [docs/schedule.md](docs/schedule.md) | Dates, daily agenda, timeline |
