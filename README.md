@@ -14,6 +14,8 @@ Shared reference for our team of 4. Source: https://kaliningroup.github.io/mic_h
 
 | Path | What's in it |
 |---|---|
+| [docs/challenges.md](docs/challenges.md) | All 64 challenges from the Miro board (full text in `Microscopy Hackathon 3.csv`) |
+| [docs/how-it-works.md](docs/how-it-works.md) | How to pick a challenge, the Slack channels, the Miro team card |
 | [docs/schedule.md](docs/schedule.md) | Dates, daily agenda, timeline |
 | [docs/team-and-rules.md](docs/team-and-rules.md) | Team size, eligibility, code of conduct, registration |
 | [docs/submission-and-judging.md](docs/submission-and-judging.md) | What to submit, judging, a submission checklist |
