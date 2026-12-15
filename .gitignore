@@ -8,6 +8,5 @@ __pycache__/
 .ipynb_checkpoints/
 .venv/
 
-# raw event material, not ours to publish
+# raw event recording, not ours to publish
 *.mp4
-Microscopy Hackathon 3.csv
