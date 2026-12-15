@@ -67,7 +67,7 @@ Follow [tools/claude-api.md](tools/claude-api.md). In short:
 ## Teamwork
 
 - Four people commit to this repo. Keep changes small and focused, and work on branches so we don't overwrite each other.
-- Branches: `main` is the final version and is updated only at the end. `dev` is the shared working branch. Branch every feature or fix off `dev` (e.g. `feature/baseline-unet`, `fix/mask-loading`) and merge it back into `dev` when it works. Never commit straight to `main`.
+- Branches: `main` is the final version and is updated only at the end. `dev` is the shared working branch. Branch every feature or fix off `dev` (named `<name>/<topic>`, e.g. `andrei/baseline-unet`, `daniel/fix-mask-loading`) and merge it back into `dev` when it works. Never commit straight to `main`.
 - Don't reformat or restructure files you aren't changing.
 - Record decisions (chosen challenge, approach, who owns what) in "Our project" below so every session has the same context.
 
@@ -100,4 +100,4 @@ python scripts/make_figures.py      # writes figures/
 - **Challenge repo / dataset:** everything sorted by source in [topic/](topic/README.md) (proposal, Zenodo record, paper, contact). The prepared 170-pair subset is not public yet.
 - **Approach:** _TBD_
 - **Roles:** _TBD_
-- **Git:** work on branches (`<name>/<topic>`), merge to `main` through pull requests. Nobody force-pushes `main`.
+- **Git:** work on branches (`<name>/<topic>`) off `dev`, merge them into `dev` through pull requests. `main` is merged from `dev` only at the end. Nobody force-pushes `main` or `dev`.
