@@ -1,0 +1,109 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 1188" width="210mm" height="297mm" font-family="Helvetica Neue, Helvetica, Arial, sans-serif">
+<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#111"/></marker></defs>
+<rect width="840" height="1188" fill="#fff"/>
+<text x="36" y="44" font-size="18" font-weight="700" fill="#111">Challenge 1.21: who does what, top to bottom</text>
+<rect x="36" y="72" width="168" height="40" rx="20" fill="#fff" stroke="#111"/>
+<text x="120.0" y="98" text-anchor="middle" font-size="15" font-weight="700" fill="#111">David</text>
+<path d="M120.0,112 V148" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="236" y="72" width="168" height="40" rx="20" fill="#fff" stroke="#111"/>
+<text x="320.0" y="98" text-anchor="middle" font-size="15" font-weight="700" fill="#111">Andrei</text>
+<path d="M320.0,112 V148" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="436" y="72" width="168" height="40" rx="20" fill="#fff" stroke="#111"/>
+<text x="520.0" y="98" text-anchor="middle" font-size="15" font-weight="700" fill="#111">Daniel</text>
+<path d="M520.0,112 V148" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="636" y="72" width="168" height="40" rx="20" fill="#fff" stroke="#111"/>
+<text x="720.0" y="98" text-anchor="middle" font-size="15" font-weight="700" fill="#111">Nick</text>
+<path d="M720.0,112 V148" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="36" y="148" width="768" height="56" fill="#f2f2f2" stroke="#111"/>
+<text x="420.0" y="171" text-anchor="middle" font-size="14" font-weight="700" fill="#111">Start: the same 170 steel photos for everyone</text>
+<text x="420.0" y="190" text-anchor="middle" font-size="11.5" fill="#555">Andrei's split and scoring script come first. Everything else waits on them.</text>
+<path d="M120.0,204 V240" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="36" y="240" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="120.0" y="264" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Agent loop on paper</text>
+<text x="120.0" y="283" text-anchor="middle" font-size="11" fill="#555">test it with a fake score</text>
+<text x="120.0" y="298" text-anchor="middle" font-size="11" fill="#555">get hub access</text>
+<path d="M120.0,312 V348" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M320.0,204 V240" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="236" y="240" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="320.0" y="264" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Data split</text>
+<text x="320.0" y="283" text-anchor="middle" font-size="11" fill="#555">143 train, 20 validation,</text>
+<text x="320.0" y="298" text-anchor="middle" font-size="11" fill="#555">7 test, then scoring script</text>
+<path d="M320.0,312 V348" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M520.0,204 V240" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="436" y="240" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="520.0" y="264" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Starting model B0</text>
+<text x="520.0" y="283" text-anchor="middle" font-size="11" fill="#555">train on the V100</text>
+<text x="520.0" y="298" text-anchor="middle" font-size="11" fill="#555">3 seeds for the noise level</text>
+<path d="M520.0,312 V348" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M720.0,204 V240" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="636" y="240" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="720.0" y="264" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Logbook</text>
+<text x="720.0" y="283" text-anchor="middle" font-size="11" fill="#555">one sheet for every run</text>
+<text x="720.0" y="298" text-anchor="middle" font-size="11" fill="#555">ask organisers for the split</text>
+<path d="M720.0,312 V348" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="36" y="348" width="768" height="56" fill="#f2f2f2" stroke="#111"/>
+<text x="420.0" y="371" text-anchor="middle" font-size="14" font-weight="700" fill="#111">Checkpoint: B0 is scored</text>
+<text x="420.0" y="390" text-anchor="middle" font-size="11.5" fill="#555">Every track starts from this same model and this same score.</text>
+<path d="M120.0,404 V440" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="36" y="440" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="120.0" y="464" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Tracks B2 and B3</text>
+<text x="120.0" y="483" text-anchor="middle" font-size="11" fill="#555">the AI agent runs the loop</text>
+<text x="120.0" y="498" text-anchor="middle" font-size="11" fill="#555">log tokens and cost</text>
+<path d="M120.0,512 V548" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M320.0,404 V440" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="236" y="440" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="320.0" y="464" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Table and figures code</text>
+<text x="320.0" y="483" text-anchor="middle" font-size="11" fill="#555">photo, answer, B0, new,</text>
+<text x="320.0" y="498" text-anchor="middle" font-size="11" fill="#555">error map side by side</text>
+<path d="M320.0,512 V548" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M520.0,404 V440" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="436" y="440" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="520.0" y="464" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Track B1</text>
+<text x="520.0" y="483" text-anchor="middle" font-size="11" fill="#555">improve by hand, no agent</text>
+<text x="520.0" y="498" text-anchor="middle" font-size="11" fill="#555">tell Nick the human time</text>
+<path d="M520.0,512 V548" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M720.0,404 V440" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="636" y="440" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="720.0" y="464" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Summary draft</text>
+<text x="720.0" y="483" text-anchor="middle" font-size="11" fill="#555">steel story and method</text>
+<text x="720.0" y="498" text-anchor="middle" font-size="11" fill="#555">human time per track</text>
+<path d="M720.0,512 V548" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="36" y="548" width="768" height="56" fill="#f2f2f2" stroke="#111"/>
+<text x="420.0" y="571" text-anchor="middle" font-size="14" font-weight="700" fill="#111">Thursday 12:00, code freeze</text>
+<text x="420.0" y="590" text-anchor="middle" font-size="11.5" fill="#555">One final test run through the same script. One results table for B0, B1, B2, B3.</text>
+<path d="M120.0,604 V640" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="36" y="640" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="120.0" y="664" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Video, 2 minutes</text>
+<text x="120.0" y="683" text-anchor="middle" font-size="11" fill="#555">add the real results</text>
+<text x="120.0" y="698" text-anchor="middle" font-size="11" fill="#555"></text>
+<path d="M120.0,712 V748" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M320.0,604 V640" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="236" y="640" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="320.0" y="664" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Final test and figures</text>
+<text x="320.0" y="683" text-anchor="middle" font-size="11" fill="#555">runs the test set once</text>
+<text x="320.0" y="698" text-anchor="middle" font-size="11" fill="#555">builds the results table</text>
+<path d="M320.0,712 V748" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M520.0,604 V640" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="436" y="640" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="520.0" y="664" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Weights and notebook</text>
+<text x="520.0" y="683" text-anchor="middle" font-size="11" fill="#555">configs, seeds, Colab</text>
+<text x="520.0" y="698" text-anchor="middle" font-size="11" fill="#555">runs without a paid API</text>
+<path d="M520.0,712 V748" stroke="#111" fill="none" marker-end="url(#a)"/>
+<path d="M720.0,604 V640" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="636" y="640" width="168" height="72" fill="#fff" stroke="#111"/>
+<text x="720.0" y="664" text-anchor="middle" font-size="13" font-weight="700" fill="#111">Summary and talk</text>
+<text x="720.0" y="683" text-anchor="middle" font-size="11" fill="#555">1 to 2 pages</text>
+<text x="720.0" y="698" text-anchor="middle" font-size="11" fill="#555">leads the presentation</text>
+<path d="M720.0,712 V748" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="36" y="748" width="768" height="56" fill="#f2f2f2" stroke="#111"/>
+<text x="420.0" y="771" text-anchor="middle" font-size="14" font-weight="700" fill="#111">Thursday 15:00, presentation</text>
+<text x="420.0" y="790" text-anchor="middle" font-size="11.5" fill="#555">All four present the result together.</text>
+<path d="M420.0,804 V840" stroke="#111" fill="none" marker-end="url(#a)"/>
+<rect x="200.0" y="840" width="440" height="56" rx="28" fill="#fff" stroke="#111"/>
+<text x="420.0" y="863" text-anchor="middle" font-size="14" font-weight="700" fill="#111">Submit: video, summary, GitHub link</text>
+<text x="420.0" y="882" text-anchor="middle" font-size="11.5" fill="#555">Closes Friday 05:59 Vienna time. Aim for Thursday evening.</text>
+<text x="36" y="940" font-size="13" font-family="Charter, Georgia, Times New Roman, serif" fill="#111">Figure 1. Who does what, and where the four meet again. Rounded boxes are people and the end.</text>
+<text x="36" y="959" font-size="13" font-family="Charter, Georgia, Times New Roman, serif" fill="#111">Plain boxes are one person's work. Grey bars are points where everyone joins before going on.</text>
+<text x="36" y="978" font-size="13" font-family="Charter, Georgia, Times New Roman, serif" fill="#111">The names are a proposal until the team agrees. B0 is the shared starting model, B1 the human track,</text>
+<text x="36" y="997" font-size="13" font-family="Charter, Georgia, Times New Roman, serif" fill="#111">B2 the single AI agent, B3 the same agent choosing an AI model per job.</text>
+</svg>
