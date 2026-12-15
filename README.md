@@ -1,6 +1,6 @@
 # Microscopy Hackathon 3 — Team Workspace
 
-Shared reference for our team of 4. Source: https://kaliningroup.github.io/mic_hackathon_3/ and its subpages (read 2026-12-15).
+Shared reference for our team of 4 (Group 6). Source: https://kaliningroup.github.io/mic_hackathon_3/ and its subpages (read 2026-12-15).
 
 ## Most important
 

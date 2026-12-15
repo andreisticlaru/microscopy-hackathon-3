@@ -1,6 +1,6 @@
 # CLAUDE.md
 
-Team project for **Microscopy Hackathon 3** (ML for microscopy), Dec 15–17, 2026. Team of 4. The challenge is chosen from the Miro board; record it under "Our project" below once we decide.
+Team project for **Microscopy Hackathon 3** (ML for microscopy), Dec 15–17, 2026. Team of 4, Group 6. The challenge is chosen from the Miro board; record it under "Our project" below once we decide.
 
 ## Hard constraints
 
