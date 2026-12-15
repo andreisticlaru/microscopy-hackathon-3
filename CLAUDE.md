@@ -46,6 +46,7 @@ Follow [tools/claude-api.md](tools/claude-api.md). In short:
 ## Teamwork
 
 - Four people commit to this repo. Keep changes small and focused, and work on branches so we don't overwrite each other.
+- Branches: `main` is the final version and is updated only at the end. `dev` is the shared working branch. Branch every feature or fix off `dev` (e.g. `feature/baseline-unet`, `fix/mask-loading`) and merge it back into `dev` when it works. Never commit straight to `main`.
 - Don't reformat or restructure files you aren't changing.
 - Record decisions (chosen challenge, approach, who owns what) in "Our project" below so every session has the same context.
 
