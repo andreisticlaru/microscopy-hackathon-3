@@ -3,7 +3,7 @@
 What we must deliver, the tasks that get us there, and who owns each. **Live status is on GitHub:** [board](https://github.com/users/andreisticlaru/projects/1) and [tracker issue #29](https://github.com/andreisticlaru/microscopy-hackathon-3/issues/29). How that works: [tracking.md](tracking.md).
 
 - **Why:** [framing-1.21.md](framing-1.21.md) (read first) and the official [proposal](../topic/github/proposal.md).
-- **Detailed reference:** [super plan](superpowers/plans/2026-12-16-challenge-1.21-super-plan.md), which holds the code-level contracts (file names, signatures, config menu). Use it if useful. This page is the plan we follow.
+- **Old detailed plan:** archived in [archive/](archive/2026-12-16-challenge-1.21-super-plan.md), not maintained. This page is the plan we follow.
 - **How to pick up a task:** read its section here, write your own sub-plan if you want one, build on a branch off `dev`, open a PR into `dev` (see CLAUDE.md).
 
 **Status as of Wed 16 Dec, ~21:45 Vienna.** The only hard deadline is the submission, **Fri 18 Dec 05:59 Vienna**. Local presentation Thu 15:00 (we show what we have). There is no official code freeze.
