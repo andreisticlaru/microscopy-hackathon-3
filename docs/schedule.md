@@ -43,5 +43,5 @@ All times are **EST**. The event runs **Dec 15–17, 2026**, hybrid: Zoom for ta
 | Dec 15 | Choose a challenge, split roles, get the baseline running | |
 | Dec 16 | Main method working, validated on the simulator or data | |
 | Dec 16 before 5 PM | Ask organizers any open questions | |
-| Dec 17 midday | Freeze the code; record the video; write the summary | |
+| Dec 17 | Record the video; write the summary | |
 | Dec 17 evening | Submit with buffer before 11:59 PM | |
