@@ -5,24 +5,39 @@ Team project for **Microscopy Hackathon 3** (ML for microscopy), Dec 15–17, 20
 ## Hard constraints
 
 - **Deadline: Thu Dec 17, 11:59 PM EST** (= **Fri Dec 18, 05:59 Vienna**). Every task should move us toward a working demo before then. Prefer the simplest approach that works over the ideal one.
-- **Everything must be fully open.** The repo will be public, so never commit API keys, `.env` files, tokens or private data. Read keys from environment variables or Colab Secrets.
-- **The final demo must be reproducible on free compute** (Colab, Kaggle or a laptop). The organizers provide no GPU. Our team has a V100 (see "Compute" below), so use it to train and sweep, but ship small models or saved weights, plus a notebook that runs on Colab.
-- **What we submit:** a ~2-min video, a 1–2 page summary (Google Doc), and this GitHub repo. See [docs/submission-and-judging.md](docs/submission-and-judging.md).
+- **Everything must be fully open.** The repo will be public, so never commit API keys, `.env` files, tokens or private data. Read keys from environment variables.
+- **Compute:** the TU Wien local node provides the GPU: a V100 on the JupyterHub (see "Compute" below).
+- **What we submit:** a ~2-minute video, a 2-page summary, and a link to our code (GitHub). See [docs/submission-and-judging.md](docs/submission-and-judging.md).
 
-## Our deadlines (TU Wien site, course 165.173, Vienna time)
+## Official schedule (TU Wien local node, Vienna time)
+
+All days in the Fachgruppenraum Physik @ Freihaus (DB01E15, https://maps.tuwien.ac.at/?q=DB01E15).
 
 | When | What |
 |---|---|
-| Wed Dec 16, 23:59 | Team leader books a presentation slot in TUWEL |
-| Thu Dec 17, 15:00–18:00 | 2–3 min local presentation at TU Wien (show what we have by then) |
-| **Fri Dec 18, 05:59** | **The only hard deadline:** 2-min video, 1–2 page summary, GitHub link |
+| Tue 15 Dec, 14:30 | Internal opening (mandatory) |
+| Tue 15 Dec, 15:00–~17:00 | Official opening talks on Zoom (mandatory); 17:00 hackathon start; 21:00 local node closes |
+| Wed 16 Dec, 09:00–21:00 | Full working day. International organisers on Slack/Zoom 15:00–23:00 |
+| Thu 17 Dec, 09:00 | Local node opens |
+| Thu 17 Dec, 15:00–18:00 | Local final presentations: the team picks one 10-minute slot, presents 2–3 min, the rest is questions and feedback |
+| Thu 17 Dec, evening | Advised time to submit internationally |
+| Thu 17 Dec, 21:00 | Local node closes |
+| **Fri 18 Dec, 05:59** | **International submission deadline** (23:59 EST): ~2-minute video, 2-page summary, link to the code (GitHub). **The only hard deadline.** |
 
-There is no official code freeze. Work can continue until the submission; just leave time to record the video and finish the summary.
+**Grade in TISS (optional):** attend both openings on 15 Dec (14:30 internal, 15:00 official), attend at least 50% of the hackathon, and give the short final presentation with the team on 17 Dec (one 10-minute slot, 2–3 min talk). Without a grade, none of this is required.
+
+There is no official code freeze.
+
+## Rules vs proposals
+
+- **Rules** are only the official requirements (section 2 of [docs/plan-1.21.md](docs/plan-1.21.md), from the challenge proposal and Miro text) and the official schedule above. Team decisions are marked as such in the plan (section 3).
+- **Everything else is a proposal.** Never present your own idea, an estimate, a schedule or anything from the old AI super plan as a rule, deadline or fact. Label it as a proposal (*super-plan proposal* for ideas from the deleted super plan).
+- Each owner decides how to implement their task and writes their own sub-plan. We stick to the team plan and the project board.
 
 ## Compute
 
 - **Laptops:** no NVIDIA GPU (Daniel's laptop has only Intel UHD 620). CPU only.
-- **V100:** TU Wien JaaS DataLAB JupyterHub, https://hub.jaas.datalab.tuwien.ac.at (log in with your TU account). One Tesla V100-SXM2-32GB, driver 580.126.20, CUDA 13.0, 32 GB RAM. Open a terminal there and check `nvidia-smi` first; install PyTorch wheels built for CUDA 12.x or newer. Clone this repo into your home folder there, not into a course's `lectures/` folder. Get code onto it with `git clone`/`git pull` of this repo, not by uploading files by hand. Use it for training and sweeps, then commit only small results or weights. Keep notebooks free of hub-specific absolute paths, so they also run on Colab.
+- **V100:** TU Wien JaaS DataLAB JupyterHub, https://hub.jaas.datalab.tuwien.ac.at (log in with your TU account). One Tesla V100-SXM2-32GB, driver 580.126.20, CUDA 13.0, 32 GB RAM. Open a terminal there and check `nvidia-smi` first; install PyTorch wheels built for CUDA 12.x or newer. Clone this repo into your home folder there, not into a course's `lectures/` folder. Get code onto it with `git clone`/`git pull` of this repo, not by uploading files by hand. Use it for training and sweeps, then commit only small results or weights. Keep notebooks free of hub-specific absolute paths.
 - Never hardcode a hostname, username or absolute path from that machine in committed code. Use CLI arguments or environment variables.
 
 ## Team tooling (outside this repo)
@@ -50,7 +65,7 @@ When you need hackathon facts (dates, rules, links), read these files rather tha
 ## Code conventions
 
 - Python 3.10+. Notebooks are fine for exploration and the demo. Move reused logic into `.py` modules so notebooks stay short.
-- Every notebook must run top to bottom on a fresh Colab runtime: `pip install` cells at the top, no absolute local paths.
+- Notebooks should run top to bottom on a fresh runtime: `pip install` cells at the top, no absolute local paths.
 - Pin dependencies in `requirements.txt`.
 - Fix random seeds so results are reproducible.
 - Save the figures used in the video and summary to `figures/`, created by code rather than by hand.
@@ -83,12 +98,12 @@ Every person and every coding agent works this way. Commit messages follow [Conv
 
 ```bash
 git switch dev && git pull               # start from the latest dev
-git switch -c feat/baseline-unet         # one branch per piece of work
+git switch -c feat/t2-metrics            # one branch per piece of work
 # ... work, commit ...
-git push -u origin feat/baseline-unet    # then open a PR into dev
+git push -u origin feat/t2-metrics       # then open a PR into dev
 ```
 
-Branch names are `<type>/<short-description>`: lowercase, words joined with hyphens, no spaces or underscores, a few words long. Examples: `feat/baseline-unet`, `fix/ignore-label-in-loss`, `docs/results-table`, `refactor/split-metrics-module`.
+Branch names are `<type>/t<N>-<short-description>`, where `t<N>` is the task from [docs/plan-1.21.md](docs/plan-1.21.md) the branch belongs to: lowercase, words joined with hyphens, no spaces or underscores, a few words long. One task can have several branches, so the task number groups them and the description tells them apart. Examples: `feat/t1-data-split`, `feat/t1-leakage-audit`, `feat/t2-metrics`, `fix/t3-ignore-label-in-loss`, `docs/t12-results-table`. A branch that belongs to no task drops the `t<N>-` part, e.g. `docs/branch-names`.
 
 ### Types (for branches and commits)
 
@@ -162,7 +177,7 @@ gh project item-list 1 --owner andreisticlaru      # board columns (Status)
 ### How progress gets updated
 
 - **PRs:** a PR for a task goes into `dev` with `Closes #<task issue>` in its body, or `Part of #<task issue>` if it does only part. When it merges, GitHub closes the issue and moves the card to Done. (`dev` is the default branch during the hackathon, which makes this work.) Suggest this line whenever you write a PR body for a task.
-- **Done** means: the PR is merged into `dev` **and** the "Done when" boxes in the issue are ticked. A task with an open PR is not done yet.
+- **Done** means: the PR is merged into `dev` and the owner confirms the task's covered requirements are met. A task with an open PR is not done yet.
 - **Tasks without code** (e.g. T9, T14): the card is moved to Done by hand, which closes the issue, plus a short comment saying what was done. Ask first.
 - **Starting a task:** offer to move its card to In Progress. To do it after a yes, look up the ids with `gh project item-list 1 --owner andreisticlaru --format json` and `gh project field-list 1 --owner andreisticlaru --format json`, then run `gh project item-edit`.
 - **Blocked:** offer to comment on the task issue.
@@ -172,7 +187,7 @@ gh project item-list 1 --owner andreisticlaru      # board columns (Status)
 
 ```
 src/          reusable Python modules (data loading, model, metrics)
-notebooks/    exploration + the demo notebook (runs top to bottom on Colab)
+notebooks/    exploration + the demo notebook
 scripts/      CLI entry points: train.py, evaluate.py, make_figures.py
 figures/      figures for the video and summary, generated by scripts/
 data/         small samples only; big datasets are downloaded by a script, never committed
