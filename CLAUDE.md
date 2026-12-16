@@ -14,10 +14,10 @@ Team project for **Microscopy Hackathon 3** (ML for microscopy), Dec 15–17, 20
 | When | What |
 |---|---|
 | Wed Dec 16, 23:59 | Team leader books a presentation slot in TUWEL |
-| **Thu Dec 17, 12:00** | **Internal target: working result, code frozen** |
-| Thu Dec 17, 15:00–18:00 | 2–3 min local presentation at TU Wien |
-| Thu Dec 17, evening | **Our target for the international submission** |
-| Fri Dec 18, 05:59 | Hard deadline: 2-min video, 2-page summary, GitHub link |
+| Thu Dec 17, 15:00–18:00 | 2–3 min local presentation at TU Wien (show what we have by then) |
+| **Fri Dec 18, 05:59** | **The only hard deadline:** 2-min video, 1–2 page summary, GitHub link |
+
+There is no official code freeze. Work can continue until the submission; just leave time to record the video and finish the summary.
 
 ## Compute
 
@@ -130,6 +130,43 @@ chore: pin torch and segmentation-models-pytorch versions
 - Keep PRs small. Merge with **Squash and merge**, so every PR becomes one clean commit on `dev`.
 - Before opening a PR, merge the latest `dev` into your branch and resolve any conflicts there.
 - Never force-push `dev` or `main`. Delete a branch after its PR is merged.
+
+## Progress tracking (board and issues)
+
+The plan ([docs/plan-1.21.md](docs/plan-1.21.md)) says what each task is. The status lives on GitHub. More detail: [docs/tracking.md](docs/tracking.md).
+
+- **Board:** https://github.com/users/andreisticlaru/projects/1 (project number `1`, owner `andreisticlaru`).
+- **Tracker:** issue #29. Its sub-issues are tasks T1–T14 (#15–#28), one per task, with the owner as assignee.
+- **Labels:** `R1`–`R20` mark the requirements each task covers.
+
+**Always ask the user before changing the board or the issues.** That covers moving a card, closing or reopening an issue, ticking boxes, commenting, editing, assigning and creating issues. Say exactly what you would change, then wait for a yes. Reading is always fine.
+
+### First-time setup (check once per session, before any `gh` board command)
+
+1. `gh --version`: if `gh` is missing, tell the user how to install the GitHub CLI and stop.
+2. `gh auth status`: the user must be logged in, and the token scopes must include `project`.
+   - Not logged in: ask the user to run `gh auth login -s project`.
+   - Missing `project` scope: run `gh auth refresh -h github.com -s project`, and give the user the one-time code it prints for https://github.com/login/device.
+3. `gh project view 1 --owner andreisticlaru`: if access is denied, ask Andrei to add the user to the project.
+
+### Reading progress
+
+```sh
+gh issue view 29                                   # tracker: progress bar + requirement table
+gh issue list --label task --state all             # all tasks and whether they're closed
+gh issue list --assignee @me                       # the user's tasks
+gh issue list --label R8 --state open              # what's left for requirement R8
+gh project item-list 1 --owner andreisticlaru      # board columns (Status)
+```
+
+### How progress gets updated
+
+- **PRs:** a PR for a task goes into `dev` with `Closes #<task issue>` in its body, or `Part of #<task issue>` if it does only part. When it merges, GitHub closes the issue and moves the card to Done. (`dev` is the default branch during the hackathon, which makes this work.) Suggest this line whenever you write a PR body for a task.
+- **Done** means: the PR is merged into `dev` **and** the "Done when" boxes in the issue are ticked. A task with an open PR is not done yet.
+- **Tasks without code** (e.g. T9, T14): the card is moved to Done by hand, which closes the issue, plus a short comment saying what was done. Ask first.
+- **Starting a task:** offer to move its card to In Progress. To do it after a yes, look up the ids with `gh project item-list 1 --owner andreisticlaru --format json` and `gh project field-list 1 --owner andreisticlaru --format json`, then run `gh project item-edit`.
+- **Blocked:** offer to comment on the task issue.
+- Change task descriptions in the plan file and task status only on GitHub. Don't keep a second status list in the repo.
 
 ## Repo layout (planned; create these folders when the challenge is chosen)
 
