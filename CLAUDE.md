@@ -67,8 +67,69 @@ Follow [tools/claude-api.md](tools/claude-api.md). In short:
 ## Teamwork
 
 - Four people commit to this repo. Keep changes small and focused, and work on branches so we don't overwrite each other.
+- Follow "Git workflow" below for branches, commits and pull requests.
 - Don't reformat or restructure files you aren't changing.
 - Record decisions (chosen challenge, approach, who owns what) in "Our project" below so every session has the same context.
+
+## Git workflow
+
+Every person and every coding agent works this way. Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/); branch names follow [Conventional Branch](https://conventional-branch.github.io/) and use the same type words as commits.
+
+### Branches
+
+- `main`: the final version. Updated only at the end, by merging `dev`. Never commit or push to it directly.
+- `dev`: the shared working branch. Always start from the latest `dev`.
+- One branch per feature or fix, made off `dev` and merged back into `dev` through a pull request.
+
+```bash
+git switch dev && git pull               # start from the latest dev
+git switch -c feat/baseline-unet         # one branch per piece of work
+# ... work, commit ...
+git push -u origin feat/baseline-unet    # then open a PR into dev
+```
+
+Branch names are `<type>/<short-description>`: lowercase, words joined with hyphens, no spaces or underscores, a few words long. Examples: `feat/baseline-unet`, `fix/ignore-label-in-loss`, `docs/results-table`, `refactor/split-metrics-module`.
+
+### Types (for branches and commits)
+
+| Type | Use it for |
+|---|---|
+| `feat` | New functionality: a model, a tool for the agent, a script, a notebook |
+| `fix` | A bug fix |
+| `docs` | Documentation only (README, CLAUDE.md, `topic/`, comments) |
+| `refactor` | Restructuring code without changing what it does |
+| `test` | Adding or fixing tests or checks |
+| `chore` | Setup and maintenance: dependencies, `.gitignore`, config |
+
+### Commit messages
+
+```
+<type>(<optional scope>): <short summary>
+
+<optional body: what changed and why>
+```
+
+- Summary: imperative mood ("add", not "added"), lowercase start, no full stop, under ~70 characters.
+- Scope (optional): the part of the project the change touches: `data`, `model`, `agent`, `eval`, `figures`, `demo`.
+- Use the body to explain *why*, when the summary isn't enough. Mention results when relevant (e.g. "martensite IoU 0.81 → 0.86 on val").
+- One logical change per commit. Don't mix a fix and a new feature.
+
+Examples:
+
+```
+feat(model): add U-Net baseline (B0) with Dice + CE loss
+fix(data): exclude ignore label 255 from loss and metrics
+docs(topic): add notes on the dataset paper
+refactor(eval): move phase-fraction error into metrics.py
+chore: pin torch and segmentation-models-pytorch versions
+```
+
+### Pull requests
+
+- Target `dev`, never `main`. The PR title uses the same format as a commit message.
+- Keep PRs small. Merge with **Squash and merge**, so every PR becomes one clean commit on `dev`.
+- Before opening a PR, merge the latest `dev` into your branch and resolve any conflicts there.
+- Never force-push `dev` or `main`. Delete a branch after its PR is merged.
 
 ## Repo layout (planned; create these folders when the challenge is chosen)
 
@@ -99,4 +160,4 @@ python scripts/make_figures.py      # writes figures/
 - **Challenge repo / dataset:** everything sorted by source in [topic/](topic/README.md) (proposal, Zenodo record, paper, contact). The prepared 170-pair subset is not public yet.
 - **Approach:** _TBD_
 - **Roles:** _TBD_
-- **Git:** work on branches (`<name>/<topic>`), merge to `main` through pull requests. Nobody force-pushes `main`.
+- **Git:** see "Git workflow" above (`dev` + `<type>/<description>` branches + Conventional Commits).
