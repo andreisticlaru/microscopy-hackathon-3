@@ -98,12 +98,12 @@ Every person and every coding agent works this way. Commit messages follow [Conv
 
 ```bash
 git switch dev && git pull               # start from the latest dev
-git switch -c feat/baseline-unet         # one branch per piece of work
+git switch -c feat/t2-metrics            # one branch per piece of work
 # ... work, commit ...
-git push -u origin feat/baseline-unet    # then open a PR into dev
+git push -u origin feat/t2-metrics       # then open a PR into dev
 ```
 
-Branch names are `<type>/<short-description>`: lowercase, words joined with hyphens, no spaces or underscores, a few words long. Examples: `feat/baseline-unet`, `fix/ignore-label-in-loss`, `docs/results-table`, `refactor/split-metrics-module`.
+Branch names are `<type>/t<N>-<short-description>`, where `t<N>` is the task from [docs/plan-1.21.md](docs/plan-1.21.md) the branch belongs to: lowercase, words joined with hyphens, no spaces or underscores, a few words long. One task can have several branches, so the task number groups them and the description tells them apart. Examples: `feat/t1-data-split`, `feat/t1-leakage-audit`, `feat/t2-metrics`, `fix/t3-ignore-label-in-loss`, `docs/t12-results-table`. A branch that belongs to no task drops the `t<N>-` part, e.g. `docs/branch-names`.
 
 ### Types (for branches and commits)
 
