@@ -83,12 +83,13 @@ No key is ever sent to a source it does not belong to, and no email address is s
 **Route to the text, in this order** (the skill's `decide_route`, adapted):
 
 1. OpenAlex structured copy (GROBID XML): sections, paragraphs, page positions, reference list. Checked live: 9 of 10 steel-segmentation papers have one. 100 credits.
-2. Open PDF from the open-access location, split into pages.
-3. arXiv PDF.
-4. Europe PMC open full text (JATS XML), when the paper is in its open subset.
-5. Springer open-access full text (JATS XML), for Springer and BMC papers.
-6. Semantic Scholar passages `[2]`, once that key arrives.
-7. The abstract alone.
+2. arXiv PDF.
+3. Europe PMC open full text (JATS XML), when the paper is in its open subset.
+4. Springer open-access full text (JATS XML), for Springer and BMC papers.
+5. Semantic Scholar passages `[2]`, once that key arrives.
+6. The abstract alone.
+
+**The tool never downloads from a publisher's website.** The agent runs on the TU Wien server, and publishers recognise the university's network and may hand out licensed papers to it automatically. Downloading through that would use TU Wien's library licence without anyone noticing, and automated downloads are forbidden by those licences. So the tool only fetches from the open services in the list above, which serve open-access copies only. A test fails if any other host is contacted.
 
 Before a paper is served, Crossref is asked about its DOI (free). The reply then carries the confirmed title, year and journal, and a warning if the paper was retracted or corrected.
 
@@ -143,7 +144,7 @@ On failure it says why, and where the quote really is if it sits in another pass
 - **Least rights:** the tool only reads the web and writes its own record. It cannot run code or touch other files.
 - **No leakage:** no paper list, no query rewriting (we never add words to the agent's query), and neutral tool descriptions. A test fails if a description contains a topic word such as steel, martensite, U-Net, Dice or augment.
 - **Keys and privacy:** keys come from environment variables on the machine that runs the agent, never from the repo. The key is removed from every logged URL and error. No email address is sent anywhere.
-- **Nothing licensed:** only open-access routes. No Scopus, no Elsevier full text, no university login.
+- **Nothing licensed, nothing institutional:** only the open services in 3.0, contacted by a fixed list of hosts. No publisher website, no Scopus, no Elsevier full text, no university login, no library proxy. The keys are personal free keys, made with a private email address, not with a university account.
 
 ## 4. Same access for the human (B1)
 
@@ -184,7 +185,7 @@ Without a key the whole server shares 1,000 credits a day and cannot download an
 
 ## 7. Tests (done when)
 
-1. Offline tests with a fake network: search merge, every route, passage ranking, the evidence check (accept, reject, wrong passage), the 4-call limit, the off switch, no topic words in the descriptions, the key never in the record.
+1. Offline tests with a fake network: search merge, every route, no host outside the fixed list, passage ranking, the evidence check (accept, reject, wrong passage), the 4-call limit, the off switch, no topic words in the descriptions, the key never in the record.
 2. A scripted fake model drives the tools through a LangChain loop and fills the record. No key needed.
 3. Live: one search and one read against OpenAlex with a key.
 4. Real model: one agent try with the Claude model the team picks. This is T6's "done when" from the plan.
@@ -193,7 +194,7 @@ Without a key the whole server shares 1,000 credits a day and cannot download an
 
 | Phase | What | Time |
 |---|---|---|
-| 1 | Search (OpenAlex, arXiv, Europe PMC), read (routes 1 to 5 and 7, passages, cache), Crossref check, evidence check, session, record, summary, LangChain tools, terminal commands, tests 1 to 3 | about 2.5 h |
+| 1 | Search (OpenAlex, arXiv, Europe PMC), read (routes 1 to 4 and 6, passages, cache), Crossref check, fixed host list, evidence check, session, record, summary, LangChain tools, terminal commands, tests 1 to 3 | about 2.5 h |
 | 2 | `follow_citations`, Semantic Scholar passages, CORE, the optional AI reader | about 1.5 h, only if time allows |
 
 ## 9. Open decisions
