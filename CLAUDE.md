@@ -131,6 +131,18 @@ chore: pin torch and segmentation-models-pytorch versions
 - Before opening a PR, merge the latest `dev` into your branch and resolve any conflicts there.
 - Never force-push `dev` or `main`. Delete a branch after its PR is merged.
 
+## Progress tracking (board and issues)
+
+The plan is [docs/plan-1.21.md](docs/plan-1.21.md); status lives on GitHub. Details and the setup prompt: [docs/tracking.md](docs/tracking.md).
+
+- **Board:** https://github.com/users/andreisticlaru/projects/1. **Tracker:** issue #29, whose sub-issues are tasks T1–T14 (#15–#28). Labels `R1`–`R20` mark the requirements each task covers.
+- **`dev` is the default branch** during the hackathon, so `Closes #N` in a PR into `dev` closes the task issue on merge and moves its card to Done.
+- **When you open a PR for a task:** put `Closes #<task issue>` in the body, or `Part of #<task issue>` if it does only part of it. Find the issue with `gh issue list --label task`.
+- **A task is done** when its PR is merged into `dev` and the "Done when" boxes in its issue are ticked. Don't call a task done while its PR is still open.
+- **Tasks without code** (T7 review, T9, T14): move the card to Done (that closes the issue) and comment what was done.
+- When starting a task, move its card to In Progress (`gh project item-edit`, or in the browser). Report blockers as comments on the task issue.
+- Change task *descriptions* in the plan file; change task *status* only on GitHub. Don't keep a second status list in the repo.
+
 ## Repo layout (planned; create these folders when the challenge is chosen)
 
 ```
