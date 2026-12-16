@@ -21,6 +21,8 @@ The [plan](plan-1.21.md) says **what** each task is. GitHub holds **where it sta
 
 ## From your terminal
 
+Claude Code reads the board freely, but **asks before changing anything** on it (cards, issues, comments). That rule is in CLAUDE.md.
+
 The board is a GitHub page, but everything also works with the `gh` CLI (or by asking Claude Code):
 
 ```sh

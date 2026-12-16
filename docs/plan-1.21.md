@@ -6,7 +6,7 @@ What we must deliver, the tasks that get us there, and who owns each. **Live sta
 - **Detailed reference:** [super plan](superpowers/plans/2026-12-16-challenge-1.21-super-plan.md), which holds the code-level contracts (file names, signatures, config menu). Use it if useful. This page is the plan we follow.
 - **How to pick up a task:** read its section here, write your own sub-plan if you want one, build on a branch off `dev`, open a PR into `dev` (see CLAUDE.md).
 
-**Status as of Wed 16 Dec, ~21:45 Vienna.** Code freeze **Thu 17 Dec 12:00**, presentation **Thu 15:00**, submission closes **Fri 18 Dec 05:59** (Vienna).
+**Status as of Wed 16 Dec, ~21:45 Vienna.** The only hard deadline is the submission, **Fri 18 Dec 05:59 Vienna**. Local presentation Thu 15:00 (we show what we have). There is no official code freeze.
 
 ## 1. The challenge in one paragraph
 
@@ -206,7 +206,7 @@ B0 × 3 seeds, mean ± std. The std is our noise level (PR #13).
   Report mean ± std where we have seeds, and mark differences below 2 × B0 std as "within noise". Build the figure code early on validation outputs.
   **Depends on:** all tracks finished (T4, T10, T11).
 
-- [ ] Done when the final-test results and figures are on `dev` before 12:00 (code freeze).
+- [ ] Done when the final-test results and figures are on `dev` in time for the presentation (Thu 15:00) if possible, and final for the submission.
 
 ### T13 · Colab demo and weights · Daniel · S · covers R16, R19
 
@@ -271,7 +271,7 @@ flowchart TD
     T10 --> T12["T12 Final test + figures<br/>Andrei"]
     T11 --> T12
     T4 --> T13["T13 Colab demo + weights<br/>Daniel"]
-    T12 --> FREEZE{{"Code freeze Thu 12:00"}}
+    T12 --> FREEZE{{"Results ready (aim before Thu 15:00)"}}
     T13 --> FREEZE
     FREEZE --> T14["T14 Video, summary, talk<br/>David, Nick"]
     classDef done fill:#c8e6c9,stroke:#2e7d32,color:#000
@@ -320,7 +320,7 @@ gantt
     B3 agent run and re-seeds :crit, g4, 2026-12-17 08:30, 2026-12-17 10:45
     Final test on 7 images :crit, g5, 2026-12-17 10:45, 2026-12-17 11:00
     section Team
-    Code freeze :milestone, m1, 2026-12-17 12:00, 0m
+    Results ready for presentation :milestone, m1, 2026-12-17 12:00, 0m
     Presentation at TU Wien :p1, 2026-12-17 15:00, 2026-12-17 18:00
     Finish and submit video summary repo :s1, 2026-12-17 18:00, 2026-12-18 02:00
     Submission closes :milestone, m2, 2026-12-18 05:59, 0m
