@@ -28,6 +28,27 @@ Shared reference for our team of 4 (Group 6). Source: https://kaliningroup.githu
 | [tools/valency-mcp.md](tools/valency-mcp.md) | Valency MCP: lets AI assistants search scientific papers |
 | [tools/compute-and-data.md](tools/compute-and-data.md) | Compute (Colab/Kaggle), datasets, starter material |
 
+## Setup and running experiments (challenge 1.21)
+
+Install PyTorch **first and separately**. The V100 on the TU Wien hub needs the cu126 build (super plan, section 1):
+
+```bash
+pip install --user torch==2.14.1 torchvision --index-url https://download.pytorch.org/whl/cu126
+pip install --user -r requirements.txt
+```
+
+On a laptop without a GPU, use `--index-url https://download.pytorch.org/whl/cpu` for torch instead.
+
+Point the code at the data (layout in super plan 3.2), then run one try per command, from the repo root:
+
+```bash
+export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v1.json
+python scripts/run_experiment.py --track smoke --max-epochs 1 --no-log   # 1-minute check
+python scripts/run_experiment.py --track B0 --seed 0                     # one B0 run, ~10 min
+python scripts/summarize_track.py --track B0                             # mean and std over seeds
+pytest -q                                                                # tests, CPU only
+```
+
 ## Still unknown (check Slack)
 
 - How and where to submit. The page says only that the procedure "will be updated soon".
