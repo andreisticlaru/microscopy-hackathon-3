@@ -1,5 +1,7 @@
 # Install PyTorch first, separately (the V100 needs the cu126 build; see the super plan, section 1):
-#   pip install torch==2.14.1 torchvision --index-url https://download.pytorch.org/whl/cu126
+#   pip install --user torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
+#   pip install --user --no-deps --force-reinstall torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
+# (the hub's preinstalled torchvision is built for CUDA 13.2 and breaks torch 2.14.1+cu126; see README)
 # On a laptop without a GPU:
 #   pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 # Then:

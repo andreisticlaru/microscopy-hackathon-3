@@ -33,9 +33,14 @@ Shared reference for our team of 4 (Group 6). Source: https://kaliningroup.githu
 Install PyTorch **first and separately**. The V100 on the TU Wien hub needs the cu126 build (super plan, section 1):
 
 ```bash
-pip install --user torch==2.14.1 torchvision --index-url https://download.pytorch.org/whl/cu126
+pip install --user torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
+pip install --user --no-deps --force-reinstall torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
 pip install --user -r requirements.txt
+python -c "import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.cuda.is_available())"
+# expect: 2.14.1+cu126 0.29.1+cu126 True
 ```
+
+The hub already has its own torchvision, built for CUDA 13.2. A plain `pip install torch torchvision` keeps it, and every run then fails with "PyTorch and torchvision were compiled with different CUDA major versions". Install the matching torchvision explicitly, as above.
 
 On a laptop without a GPU, use `--index-url https://download.pytorch.org/whl/cpu` for torch instead.
 
