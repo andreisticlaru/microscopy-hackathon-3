@@ -1,6 +1,10 @@
-# secrets
+# secrets: API keys live in environment variables or in a file outside the repo (MH3_ENV_FILE)
 .env
 *.env
+.env.*
+!.env.example
+*.key
+secrets/
 
 # python / notebooks
 __pycache__/
