@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,7 +113,7 @@ class LiteratureSession:
                 notes.append(f"arXiv search failed: {e}")
         if not any(lists):
             return self._fail("search_papers", args, "; ".join(notes) or "no papers found", t0, credits=credits)
-        cards = self._merge(lists)[: self.s.cards_per_search]
+        cards = self._merge(lists, args["query"])[: self.s.cards_per_search]
         for c in cards:
             self.papers[c["id"]] = c
         row = self._log({"tool": "search_papers", "status": "ok", **args, "notes": notes, "credits": credits,
@@ -298,14 +299,15 @@ class LiteratureSession:
     def _readable(self, rec) -> bool:
         return bool(rec.get("has_grobid") and "OPENALEX_API_KEY" in keys()) or bool(rec.get("arxiv") and _has_pypdf())
 
-    def _merge(self, lists) -> list[dict]:
-        """Reciprocal rank fusion over the lists, duplicates joined by DOI, arXiv id or title, readable first."""
-        merged, score = {}, {}
-        alias = {}
+    def _merge(self, lists, query: str = "") -> list[dict]:
+        """Join duplicates (DOI, arXiv id, title), then rank. Relevance first: where the paper stands in each
+        source's list (reciprocal rank fusion) and how many query words its title and abstract contain.
+        A readable full text is only a small bonus, so it breaks near-ties but never beats relevance."""
+        merged, fused, alias = {}, {}, {}
         for lst in lists:
             for rank, rec in enumerate(lst):
                 ks = [k for k in (rec.get("doi") and "doi:" + rec["doi"], rec.get("arxiv") and "arxiv:" + rec["arxiv"],
-                                  "t:" + " ".join(P.tokens(rec["title"]))[:120] + f":{rec.get('year')}") if k]
+                                  "t:" + " ".join(P.tokens(rec["title"]))[:120]) if k]
                 main = next((alias[k] for k in ks if k in alias), None)
                 if main is None:
                     main = rec["id"]
@@ -319,13 +321,33 @@ class LiteratureSession:
                             m[f] = v
                 for k in ks:
                     alias.setdefault(k, main)
-                score[main] = score.get(main, 0.0) + 1.0 / (60 + rank)
+                fused[main] = fused.get(main, 0.0) + 1.0 / (self.s.fusion_k + rank)
+        top = max(fused.values() or [1.0])
+        q = set(P.tokens(query))
+        words = {k: (set(P.tokens(r.get("title") or "")), set(P.tokens(r.get("abstract") or ""))) for k, r in merged.items()}
+        # A query word found in few of the candidates is specific, so it weighs more (inverse document frequency).
+        df = {w: sum(1 for tw, aw in words.values() if w in tw or w in aw) for w in q}
+        idf = {w: math.log(1 + len(merged) / (1 + df[w])) for w in q}
+        total = sum(idf.values()) or 1.0
+
+        def cover(found):
+            return sum(idf[w] for w in q & found) / total
+
+        score = {}
         for k, rec in merged.items():
+            title_words, abs_words = words[k]
+            title_cov, abs_cov = cover(title_words), cover(abs_words)
+            # arXiv only matches words (it has no ranking by meaning), and a relaxed query lets in strays
+            if rec.get("found_by") == ["arXiv"] and q and cover(title_words | abs_words) < self.s.arxiv_min_match:
+                continue
+            w = self.s.card_weights
+            sc = w["sources"] * fused[k] / top + w["title"] * title_cov + w["abstract"] * abs_cov
             if self._readable(rec):
-                score[k] *= 1 + self.s.readable_bonus
+                sc *= 1 + self.s.readable_bonus
             if rec.get("retracted"):
-                score[k] *= 0.5
-        return [merged[k] for k in sorted(merged, key=lambda k: -score[k])]
+                sc *= 0.5
+            score[k] = sc
+        return [merged[k] for k in sorted(score, key=lambda k: -score[k])]
 
     def _resolve(self, raw) -> tuple[dict, int]:
         pid = S.normalize_id(raw)

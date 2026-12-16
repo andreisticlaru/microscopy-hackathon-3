@@ -161,7 +161,8 @@ class Search(Base):
     def test_openalex_down_still_answers_from_arxiv(self):
         self.fake.fail = {"api.openalex.org/works?"}
         text, row = self.lit.search_papers("counting grains", "why")
-        self.assertIn("arxiv:2101.00002", text)
+        self.assertIn("arxiv:2101.00001", text)          # the matching preprint
+        self.assertNotIn("arxiv:2101.00002", text)       # off-topic arXiv hit dropped
         self.assertTrue(row["notes"])
 
     def test_budget_guard_skips_openalex(self):
@@ -169,6 +170,23 @@ class Search(Base):
         text, row = self.lit.search_papers("counting grains", "why")
         self.assertFalse(any("api.openalex.org" in u for u in self.fake.urls))
         self.assertIn("budget", " ".join(row["notes"]))
+
+    def test_relevance_beats_readability(self):
+        """A readable but off-topic paper must not push out a relevant abstract-only one (bug of 17 Dec)."""
+        mk = lambda i, title, grobid, abstract="": {
+            "id": f"openalex:W{i}", "openalex": f"W{i}", "doi": None, "arxiv": None, "title": title, "year": 2020,
+            "venue": None, "cited_by": 0, "abstract": abstract, "has_grobid": grobid, "oa_version": None,
+            "retracted": False, "found_by": ["OpenAlex (meaning)"]}
+        ranked = self.lit._merge([[mk(1, "Counting grains in pictures automatically", False),
+                                   mk(2, "Weather records of the last century", True)]], "counting grains in pictures")
+        self.assertEqual(ranked[0]["id"], "openalex:W1")
+
+    def test_arxiv_strays_dropped(self):
+        stray = {"id": "arxiv:1", "openalex": None, "doi": None, "arxiv": "1", "title": "Kidney tumour pictures",
+                 "year": 2019, "venue": "arXiv", "cited_by": None, "abstract": "Kidneys.", "has_grobid": False,
+                 "oa_version": None, "retracted": False, "found_by": ["arXiv"]}
+        ranked = self.lit._merge([[stray]], "counting grains in steel pictures")
+        self.assertEqual(ranked, [])
 
 
 class Read(Base):

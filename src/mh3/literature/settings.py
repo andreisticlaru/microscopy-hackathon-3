@@ -25,7 +25,10 @@ class Settings:
     semantic_results: int = 25        # OpenAlex search.semantic, 10 credits a call
     keyword_results: int = 25         # OpenAlex title_and_abstract.search, 10 credits a call
     arxiv_results: int = 10           # arXiv API, free
-    readable_bonus: float = 0.5       # ranking bonus for papers whose full text can be read (0 = off)
+    readable_bonus: float = 0.15      # small bonus for papers whose full text can be read: breaks near-ties only
+    fusion_k: int = 10                # reciprocal rank fusion constant: smaller = a source's own order counts more
+    arxiv_min_match: float = 0.5      # an arXiv-only paper must contain at least this share of the query's words
+    card_weights: dict = field(default_factory=lambda: {"sources": 0.45, "title": 0.40, "abstract": 0.15})
 
     # --- reading
     section_bonus: dict = field(default_factory=lambda: {

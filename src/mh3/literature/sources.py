@@ -170,16 +170,36 @@ def _arxiv_records(xml_bytes: bytes) -> list[dict]:
     return out
 
 
+# Generic words that make an AND query on arXiv too strict. Plain English and general ML words only,
+# nothing about the challenge's topic.
+_GENERIC = set("""the and for with from into using use based via of on in to by an a its their this that these new
+image images data dataset method methods approach model models network networks learning deep machine analysis
+study results result system systems automatic automated framework performance improved improving""".split())
+
+
 def arxiv_search(net: Net, query: str, n: int) -> list[dict]:
-    words = [w for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]+", query) if len(w) > 2][:8]
-    if not words:
-        return []
-    q = " AND ".join(f"all:{w}" for w in words)
-    reply = net.get(ARXIV_API + "?" + urllib.parse.urlencode({"search_query": q, "max_results": n}))
-    try:
-        return _arxiv_records(reply.body)
-    except ET.ParseError:
-        raise SourceError("arXiv answered with something that is not XML") from None
+    """arXiv joins terms with AND only, so: the 3 most specific words, then 2 if that finds nothing."""
+    words = [w for w in re.findall(r"[A-Za-z0-9][A-Za-z0-9\-]+", query) if len(w) > 2]
+    specific = [w for w in words if w.lower() not in _GENERIC] or words
+    seen, uniq = set(), []
+    for w in specific:
+        if w.lower() not in seen:
+            seen.add(w.lower())
+            uniq.append(w)
+    for size in (3, 2):
+        if len(uniq) < size and size != 2:
+            continue
+        q = " AND ".join(f"all:{w}" for w in uniq[:size])
+        if not q:
+            return []
+        reply = net.get(ARXIV_API + "?" + urllib.parse.urlencode({"search_query": q, "max_results": n}))
+        try:
+            recs = _arxiv_records(reply.body)
+        except ET.ParseError:
+            raise SourceError("arXiv answered with something that is not XML") from None
+        if recs or len(uniq) <= 2:
+            return recs
+    return []
 
 
 def arxiv_record(net: Net, arxiv_id: str) -> dict:
