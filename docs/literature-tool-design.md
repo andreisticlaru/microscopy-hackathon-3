@@ -47,19 +47,34 @@ And from Nick's `literature-search` skill: searches logged with an intent, one l
 │ counts calls per try (4) · on/off switch · OpenAlex budget meter · record file        │
 └───────┬──────────────────────────────┬───────────────────────────────┬────────────────┘
         ▼                              ▼                               ▼
-   SOURCES                        PASSAGES                        EVIDENCE CHECK
-   OpenAlex (key)                 paper cut into paragraphs,      check_evidence(): is the
-   arXiv                          each with section and page,     quote word for word in a
-   Springer open access (key)     ranked against the question,    passage this track was
-   Semantic Scholar (key) [2]     best 5 returned, cached         served? Plain code, no AI
+   SOURCES (all free, see 3.0)    PASSAGES                        EVIDENCE CHECK
+   OpenAlex, arXiv, Europe PMC    paper cut into paragraphs,      check_evidence(): is the
+   Crossref (DOI and retraction   each with section and page,     quote word for word in a
+   check), Springer OA, Semantic  ranked against the question,    passage this track was
+   Scholar [2], CORE [2]          best 5 returned, cached         served? Plain code, no AI
 ```
 
 `[2]` = second phase, only if time allows.
 
+### 3.0 Sources: only free ones, no university login
+
+| Source | Key | Used for | Limit (checked 16 to 17 Dec 2026) |
+|---|---|---|---|
+| OpenAlex | free key, own account | search by meaning and keywords, open PDF links, structured full text | 10,000 credits a day with the key. Without: 1,000 a day shared by the whole server, and no full text |
+| arXiv | none | search and full text of preprints | 1 request every 3 seconds, one connection |
+| Europe PMC | none | search and open full text (JATS XML). Mostly biomedical, so few hits for steel | not stated |
+| Crossref | none | the truth about a DOI: title, year, journal, retraction notices. Fills in the metadata of every cited paper | public pool: 1 search and 5 lookups a second |
+| Springer Nature open access | free key, own account | full text of Springer and BMC open-access papers | 500 calls a day |
+| Semantic Scholar `[2]` | free key, form | passages from inside papers | 1 request a second with the key. Without: refused every test call |
+| CORE `[2]` | free key, academic account | copies in university repositories | 1,000 to 5,000 a day. Full text through the API with a key: not confirmed |
+
+No key is ever sent to a source it does not belong to, and no email address is sent anywhere. A missing key only switches its source off, and the summary says so.
+
 ### 3.1 `search_papers(query, why)`
 
 - **Two searches in one call, merged:** OpenAlex by meaning (`search.semantic`, title, abstract and venue) and by keywords (`title_and_abstract.search`). Duplicates are merged by DOI, then by title and year, as in the skill's `merge`. Cost: 20 credits.
-- **Fallback:** arXiv when OpenAlex refuses (budget used up, outage).
+- **arXiv and Europe PMC are searched in the same call** and merged in, so preprints and open biomedical-side papers are not missed. arXiv is called at most once per search because of its 3-second rule.
+- **If OpenAlex refuses** (budget used up, outage), the call still answers from arXiv and Europe PMC and says so.
 - **Returns 5 cards:** id, title, year, venue, times cited, "full text: yes / abstract only", and the first 2 lines of the abstract.
 - **`why`** is the agent's current hypothesis in one sentence. It is not used for the search, only written to the record, like `--intent` in the skill.
 
@@ -70,9 +85,12 @@ And from Nick's `literature-search` skill: searches logged with an intent, one l
 1. OpenAlex structured copy (GROBID XML): sections, paragraphs, page positions, reference list. Checked live: 9 of 10 steel-segmentation papers have one. 100 credits.
 2. Open PDF from the open-access location, split into pages.
 3. arXiv PDF.
-4. Springer open-access full text (JATS XML), for Springer and BMC papers.
-5. Semantic Scholar passages `[2]`, once that key arrives.
-6. The abstract alone.
+4. Europe PMC open full text (JATS XML), when the paper is in its open subset.
+5. Springer open-access full text (JATS XML), for Springer and BMC papers.
+6. Semantic Scholar passages `[2]`, once that key arrives.
+7. The abstract alone.
+
+Before a paper is served, Crossref is asked about its DOI (free). The reply then carries the confirmed title, year and journal, and a warning if the paper was retracted or corrected.
 
 The published version is preferred over an accepted manuscript or a preprint, and the reply says which version was read.
 
@@ -175,8 +193,8 @@ Without a key the whole server shares 1,000 credits a day and cannot download an
 
 | Phase | What | Time |
 |---|---|---|
-| 1 | Search, read (routes 1 to 4 and 6, passages, cache), evidence check, session, record, summary, LangChain tools, terminal commands, tests 1 to 3 | about 2.5 h |
-| 2 | `follow_citations`, Semantic Scholar passages, the optional AI reader | about 1.5 h, only if time allows |
+| 1 | Search (OpenAlex, arXiv, Europe PMC), read (routes 1 to 5 and 7, passages, cache), Crossref check, evidence check, session, record, summary, LangChain tools, terminal commands, tests 1 to 3 | about 2.5 h |
+| 2 | `follow_citations`, Semantic Scholar passages, CORE, the optional AI reader | about 1.5 h, only if time allows |
 
 ## 9. Open decisions
 
