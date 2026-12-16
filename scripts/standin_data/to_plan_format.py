@@ -2,10 +2,10 @@
 until Andrei's T1 (scripts/make_split.py) is on dev.
 
     python to_plan_format.py --bench benchmark --out ~/mh3data
-    export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v1.json
+    export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v2.json
 
 Creates <out>/processed/images, <out>/processed/masks (copies, values 0/1/255)
-and <out>/splits/split_v1.json. Test = the paper's 7 test fields, 164-170.
+and <out>/splits/split_v2.json. Test = the paper's 7 test fields, 164-170.
 """
 
 import argparse
@@ -30,10 +30,10 @@ def main():
     s = meta["split"]
     split = {"train": s["train"], "val": s["val"], "test": s["test"], "seed": meta["seed"],
              "source": meta["source"], "notes": meta["note"]}
-    with open(os.path.join(out, "splits", "split_v1.json"), "w") as fh:
+    with open(os.path.join(out, "splits", "split_v2.json"), "w") as fh:
         json.dump(split, fh, indent=2)
     print(f"{out}: {len(s['train'])} train / {len(s['val'])} val / {len(s['test'])} test")
-    print(f"export MH3_DATA={out} MH3_SPLIT={out}/splits/split_v1.json")
+    print(f"export MH3_DATA={out} MH3_SPLIT={out}/splits/split_v2.json")
 
 
 if __name__ == "__main__":

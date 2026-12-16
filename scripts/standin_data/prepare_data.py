@@ -37,6 +37,31 @@ COLOURS = {
 NAMES = {0: "ferrite", 1: "martensite", 255: "ignore"}
 SIZE = 512
 PAPER_TEST = {"164", "165", "166", "167", "168", "169", "170"}
+# Fields that show the same spot of one micrograph (66-98% overlap), found by
+# check_overlap.py. Each pair stays inside one split, or val would leak into train.
+OVERLAP_PAIRS = [("58", "146"), ("26", "147"), ("41", "82"), ("27", "148"), ("47", "52"),
+                 ("149", "152"), ("120", "123"), ("49", "55"), ("24", "28"), ("121", "122")]
+
+
+def make_split(stems, seed, pairs=OVERLAP_PAIRS):
+    """Test = PAPER_TEST; 20 val / 143 train in seeded hash order, never splitting a pair."""
+    partner = {a: b for a, b in pairs} | {b: a for a, b in pairs}
+    rest = [s for s in stems if s not in PAPER_TEST]
+    # A group is a lone field or an overlapping pair; it sorts by its smallest id's hash,
+    # so lone fields keep the position they had in split_v1.
+    groups = sorted({tuple(sorted({s, partner.get(s, s)}, key=int)) for s in rest},
+                    key=lambda g: hashlib.sha256(f"{seed}:{g[0]}".encode()).hexdigest())
+    split = {"test": sorted((s for s in stems if s in PAPER_TEST), key=int),
+             "val": [], "train": [], "unused": []}
+    for g in groups:
+        name = next(n for n, cap in (("val", 20), ("train", 143), ("unused", 10**9))
+                    if len(split[n]) + len(g) <= cap)
+        split[name] += g
+    for name in ("val", "train", "unused"):
+        split[name].sort(key=int)
+    if not split["unused"]:
+        del split["unused"]
+    return split
 
 
 def rgb_to_labels(rgb):
@@ -101,22 +126,13 @@ def main():
     # 2_ForResults_Presentation/DBGAN_vs_nnUNET_512_withGTs_ConfMat/27..33; their
     # *_GT_512.png masks match dataset fields 164..170 exactly (martensite IoU
     # 1.000; next best match 0.38), so the archive's 27-33 are renumbered 164-170.
-    test = [r for r in rows if r["stem"] in PAPER_TEST]
-    rest = [r for r in rows if r["stem"] not in PAPER_TEST]
-    # Deterministic val/train cut that does not depend on numpy's RNG version.
-    order = sorted(rest, key=lambda r: hashlib.sha256(
-        f"{args.seed}:{r['stem']}".encode()).hexdigest())
-    split = {"test": sorted((r["stem"] for r in test), key=int)}
-    for name, count in (("val", 20), ("train", 143)):
-        chunk, order = order[:count], order[count:]
-        split[name] = sorted((r["stem"] for r in chunk), key=int)
-    if order:
-        split["unused"] = sorted((r["stem"] for r in order), key=int)
+    # Deterministic val/train cut (sha256, not numpy's RNG), overlapping pairs kept together.
+    split = make_split([r["stem"] for r in rows], args.seed)
 
     grand = totals.sum()
     meta = {
         "source": "Zenodo 11224127 (CC BY 4.0), 1_GAN/Data.zip, Data/images_256 + masks_256",
-        "note": "Derived locally. Test = the paper's 7 test fields (164-170). Val/train seeded; the challenge's official 143/20/7 split is not published.",
+        "note": "Derived locally. Test = the paper's 7 test fields (164-170). Val/train seeded, overlapping field pairs kept in one split; the challenge's official 143/20/7 split is not published.",
         "classes": {str(k): v for k, v in NAMES.items()},
         "n_fields": len(rows),
         "size": SIZE,

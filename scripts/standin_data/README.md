@@ -1,6 +1,6 @@
 # Stand-in data and split (input for T1)
 
-How the data that B0 (PR #13) trained on was made. These scripts are a starting point for T1, not the official split: the organisers' prepared 143/20/7 subset is not public yet. The split they produce is in [`data/splits/split_v1.json`](../../data/splits/split_v1.json), the same file as `~/mh3data/splits/split_v1.json` on the hub (its 20 val ids match B0's `scores_val.json`).
+How the data that B0 (PR #13) trained on was made. These scripts are a starting point for T1, not the official split: the organisers' prepared 143/20/7 subset is not public yet. The split they produce now is [`data/splits/split_v2.json`](../../data/splits/split_v2.json), which keeps overlapping fields together (see the leakage audit below). [`split_v1.json`](../../data/splits/split_v1.json) is the older, leaky split that B0 in PR #13 trained on (the same file as `~/mh3data/splits/split_v1.json` on the hub); it stays in the repo as the record of those runs.
 
 ## Commands
 
@@ -30,8 +30,8 @@ Expected output of `prepare_data.py`: 171 pairs; ferrite 71.43%, martensite 28.1
      Any other colour stops the script with an error.
    - **Size:** 7 fields have a mask 1 px larger than the image, and sizes are 512 or 513. Image and mask are both cropped to 512×512 from the top-left.
    - **Test** = the paper's 7 test fields, **ids 164–170**. The archive's `2_ForResults_Presentation/DBGAN_vs_nnUNET_512_withGTs_ConfMat/27..33` ground truths match fields 164–170 exactly (martensite IoU 1.000; the next best match is 0.38).
-   - **Val / train:** the other 164 fields are sorted by `sha256("<seed>:<id>")`. The first 20 are val, the next 143 train, and 1 is left over (**id 43, unused**). Val is **not** stratified by martensite fraction.
-3. **`to_plan_format.py`:** copies to `<out>/processed/images|masks` and writes `<out>/splits/split_v1.json`, the layout `src/mh3` reads (`MH3_DATA`, `MH3_SPLIT`).
+   - **Val / train:** the other 164 fields are sorted by `sha256("<seed>:<id>")`. Each overlapping pair (table below) is one group, sorted by its smaller id. Groups fill val up to 20, then train up to 143, and 1 field is left over (**id 43, unused**). A pair is never split. Val is **not** stratified by martensite fraction.
+3. **`to_plan_format.py`:** copies to `<out>/processed/images|masks` and writes `<out>/splits/split_v2.json`, the layout `src/mh3` reads (`MH3_DATA`, `MH3_SPLIT`).
 
 ## Leakage audit (`check_overlap.py`)
 
@@ -52,6 +52,6 @@ The crops were the only thing excluded at first. The full fields were checked af
 | 24 | 28 | train / train | 95% | 0.83 |
 | 121 | 122 | train / train | 96% | 0.69 |
 
-- **Two val fields (146, 147) have a near-copy in train (58, 26).** So `split_v1` leaks, and B0's val scores are slightly optimistic. The effect is the same for every track, because they all share the split, but it should be fixed.
+- **Two val fields (146, 147) have a near-copy in train (58, 26).** So `split_v1` leaks, and B0's val scores in PR #13 are slightly optimistic. The effect is the same for every track, because they all share the split, but it should be fixed.
 - **The test fields 164–170 overlap with nothing.**
-- **Fix:** treat each overlapping pair as one group and keep groups inside one split. Then re-run B0 on the new split.
+- **Fix, in `split_v2`:** each overlapping pair is one group, kept inside one split (`OVERLAP_PAIRS` in `prepare_data.py`). Compared with `split_v1`, only 4 fields move: 146 and 147 go to train (next to 58 and 26), and 18 and 25 go to val. Test is unchanged. B0 must be re-run on `split_v2`.
