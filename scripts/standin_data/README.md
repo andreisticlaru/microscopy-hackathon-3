@@ -1,0 +1,57 @@
+# Stand-in data and split (input for T1)
+
+How the data that B0 (PR #13) trained on was made. These scripts are a starting point for T1, not the official split: the organisers' prepared 143/20/7 subset is not public yet. The split they produce is in [`data/splits/split_v1.json`](../../data/splits/split_v1.json), the same file as `~/mh3data/splits/split_v1.json` on the hub (its 20 val ids match B0's `scores_val.json`).
+
+## Commands
+
+Run on the hub (or any machine), standard library plus numpy and Pillow:
+
+```bash
+python scripts/standin_data/fetch_data.py --out data/raw                     # ~45 s, 131 MB
+python scripts/standin_data/prepare_data.py --src data/raw/extracted/Data --out data/raw/benchmark
+python scripts/standin_data/to_plan_format.py --bench data/raw/benchmark --out ~/mh3data
+python scripts/standin_data/check_overlap.py --bench data/raw/benchmark      # leakage audit, ~1 min
+```
+
+Expected output of `prepare_data.py`: 171 pairs; ferrite 71.43%, martensite 28.14%, ignore 0.42% of pixels; split `{'test': 7, 'val': 20, 'train': 143, 'unused': 1}`.
+
+## What each step does
+
+1. **`fetch_data.py`:** Zenodo 11224127 is one 3.65 GB zip, of which 3.24 GB are nnU-Net checkpoints. The images and masks are a single 131 MB member, `Microstructure_Segmetation/1_GAN/Data.zip`. The script reads the zip's index with HTTP range requests, downloads only that member, checks its CRC and extracts it.
+2. **`prepare_data.py`:**
+   - **Files used:** `Data/images_256/<n>.png` and `Data/masks_256/<n>.png` (the folder name says 256, but the images are about 512 px). The 684 `*_cropped_*` files are cut from these fields, so they are excluded.
+   - **Ids are the archive's file names, unchanged:** `0.png` … `170.png`, so **171 fields, ids 0–170** (not 1–170, and not the 170 the challenge text mentions).
+   - **Masks are RGB.** Mapping:
+     - (62,38,168) → 0 ferrite
+     - (20,190,184) → 1 martensite
+     - (249,251,21) damage → 255
+     - (0,0,0) → 255 (a 1-px border in 3 fields)
+
+     Any other colour stops the script with an error.
+   - **Size:** 7 fields have a mask 1 px larger than the image, and sizes are 512 or 513. Image and mask are both cropped to 512×512 from the top-left.
+   - **Test** = the paper's 7 test fields, **ids 164–170**. The archive's `2_ForResults_Presentation/DBGAN_vs_nnUNET_512_withGTs_ConfMat/27..33` ground truths match fields 164–170 exactly (martensite IoU 1.000; the next best match is 0.38).
+   - **Val / train:** the other 164 fields are sorted by `sha256("<seed>:<id>")`. The first 20 are val, the next 143 train, and 1 is left over (**id 43, unused**). Val is **not** stratified by martensite fraction.
+3. **`to_plan_format.py`:** copies to `<out>/processed/images|masks` and writes `<out>/splits/split_v1.json`, the layout `src/mh3` reads (`MH3_DATA`, `MH3_SPLIT`).
+
+## Leakage audit (`check_overlap.py`)
+
+The crops were the only thing excluded at first. The full fields were checked afterwards, all 14,535 pairs. Method: phase correlation on 128 px thumbnails, then the pixel correlation of the overlapping region at full resolution. Unrelated fields score about 0; overlapping views score 0.7–0.9.
+
+**10 pairs of fields overlap: neighbouring views of the same micrograph, 66–98% overlapping.**
+
+|  a |   b | splits | overlap | pixel r |
+|---:|----:|---|---:|---:|
+| 58 | 146 | **train / val** | 84% | 0.90 |
+| 26 | 147 | **train / val** | 67% | 0.87 |
+| 41 | 82 | train / train | 70% | 0.90 |
+| 27 | 148 | train / train | 67% | 0.90 |
+| 47 | 52 | train / train | 98% | 0.88 |
+| 149 | 152 | train / train | 97% | 0.88 |
+| 120 | 123 | train / train | 73% | 0.87 |
+| 49 | 55 | train / train | 95% | 0.86 |
+| 24 | 28 | train / train | 95% | 0.83 |
+| 121 | 122 | train / train | 96% | 0.69 |
+
+- **Two val fields (146, 147) have a near-copy in train (58, 26).** So `split_v1` leaks, and B0's val scores are slightly optimistic. The effect is the same for every track, because they all share the split, but it should be fixed.
+- **The test fields 164–170 overlap with nothing.**
+- **Fix:** treat each overlapping pair as one group and keep groups inside one split. Then re-run B0 on the new split.
