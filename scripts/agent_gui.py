@@ -141,6 +141,12 @@ def start_run(opts, args):
         from run_agent import fake_runner
         kw = {"runner": fake_runner}
         results = os.path.join(results, "fake-" + stamp)
+    else:
+        results = os.path.join(results, f"{track}-{stamp}")  # a fresh logbook per run: the loop resumes an existing one
+    if os.environ.get("MH3_REMOTE_GPU") and not opts.get("fake_run"):
+        from mh3.remote import remote_health, remote_runner
+        kw["runner"] = remote_runner  # training on the remote GPU (Colab), the LLM side stays here
+        tracer.emit("remote_gpu", url=os.environ["MH3_REMOTE_GPU"], **remote_health())
     lit = None
     if opts.get("literature") and not args.demo:
         from mh3.literature import LiteratureSession, load_env_file
