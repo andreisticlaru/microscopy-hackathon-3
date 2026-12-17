@@ -13,6 +13,8 @@ import json
 import os
 import shutil
 
+from prepare_data import NOTE, make_split
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -27,9 +29,11 @@ def main():
         for f in os.listdir(os.path.join(a.bench, src)):
             shutil.copy2(os.path.join(a.bench, src, f), os.path.join(d, f))
     os.makedirs(os.path.join(out, "splits"), exist_ok=True)
-    s = meta["split"]
+    # Recompute instead of copying meta["split"]: a benchmark.json from an older
+    # prepare_data.py would otherwise put split_v1 into a file named split_v2.
+    s = make_split([r["stem"] for r in meta["per_field"]], meta["seed"])
     split = {"train": s["train"], "val": s["val"], "test": s["test"], "seed": meta["seed"],
-             "source": meta["source"], "notes": meta["note"]}
+             "source": meta["source"], "notes": NOTE}
     with open(os.path.join(out, "splits", "split_v2.json"), "w") as fh:
         json.dump(split, fh, indent=2)
     print(f"{out}: {len(s['train'])} train / {len(s['val'])} val / {len(s['test'])} test")

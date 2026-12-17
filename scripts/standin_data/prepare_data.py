@@ -41,6 +41,8 @@ PAPER_TEST = {"164", "165", "166", "167", "168", "169", "170"}
 # check_overlap.py. Each pair stays inside one split, or val would leak into train.
 OVERLAP_PAIRS = [("58", "146"), ("26", "147"), ("41", "82"), ("27", "148"), ("47", "52"),
                  ("149", "152"), ("120", "123"), ("49", "55"), ("24", "28"), ("121", "122")]
+NOTE = ("Derived locally. Test = the paper's 7 test fields (164-170). Val/train seeded, overlapping "
+        "field pairs kept in one split; the challenge's official 143/20/7 split is not published.")
 
 
 def make_split(stems, seed, pairs=OVERLAP_PAIRS):
@@ -132,7 +134,7 @@ def main():
     grand = totals.sum()
     meta = {
         "source": "Zenodo 11224127 (CC BY 4.0), 1_GAN/Data.zip, Data/images_256 + masks_256",
-        "note": "Derived locally. Test = the paper's 7 test fields (164-170). Val/train seeded, overlapping field pairs kept in one split; the challenge's official 143/20/7 split is not published.",
+        "note": NOTE,
         "classes": {str(k): v for k, v in NAMES.items()},
         "n_fields": len(rows),
         "size": SIZE,
