@@ -4,11 +4,11 @@ run_experiment() directly).
 B0, one seed:
     python scripts/run_experiment.py --track B0 --seed 0
 
-B1, one try (write the hypothesis before you run it, D1/D5):
+B1, one try (write the hypothesis before you run it):
     python scripts/run_experiment.py --track B1 --actor Daniel \\
-        --set loss=focal+dice --set martensite_weight=2 \\
-        --hypothesis "small martensite islands are missed; weighting them should raise recall" \\
-        --idea "focal loss + class weight" --source "own reasoning" --human-minutes 12
+        --set <setting>=<value> [--set ...] \\
+        --hypothesis "<what you expect to change, and why>" \\
+        --idea "<short name>" --source "<paper id, or 'own reasoning'>" --human-minutes <n>
 
 Smoke test on the hub (1 epoch, no logbook row):
     python scripts/run_experiment.py --track smoke --max-epochs 1 --no-log
