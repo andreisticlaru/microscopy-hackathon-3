@@ -1,6 +1,6 @@
 # Literature tool for the agents (T6): design
 
-Owner: Nick. Status: phase 1 built and tested (17 Dec 2026), code in `src/mh3/literature/`, tests in `tests/test_literature.py`. Covers R2, R9, R10 and part of R14 in [plan-1.21.md](plan-1.21.md).
+Owner: Nick. Status: phase 1 built, reviewed and measured (17 Dec 2026), code in `src/mh3/literature/`, tests in `tests/test_literature.py`. Covers R2, R9, R10 and part of R14 in [plan-1.21.md](plan-1.21.md).
 
 **In one sentence:** the agent searches the literature by itself, reads the passages of a paper that matter for its question, and may only cite a sentence that code finds word for word in what it read.
 
@@ -26,7 +26,7 @@ From the plan (T6) and the proposal (section 04, "Literature search and full tex
 |---|---|
 | Plain models invent most citations (GPT-4o: 78.7 % in computer science, 94.8 % in biomedicine). A tool that retrieves first invented 0 % | OpenScholar, arXiv 2411.14199, Table 3 |
 | Ranking passages against the question is the largest single gain. Removing the reranker halves citation F1 (39.5 to 22.9) | PaperQA2, arXiv 2409.13740, Fig. 2C, and OpenScholar Fig. 4a |
-| About 5 passages is best. More passages hurt | PaperQA2 section 3, and OpenScholar section 4.3 |
+| About 5 passages is best. More passages hurt (here 8 measured better, see 7.1) | PaperQA2 section 3, and OpenScholar section 4.3 |
 | Rules written only in the prompt are not enforced. Caps and checks belong in code | PaperQA2 repo, `agents/tools.py` (limits only in docstrings) |
 | Metadata (title, DOI) is filled in by code, not written by the model | AI Scientist, arXiv 2408.06292, section 3 |
 | Real sources can still be over-claimed. A quote check catches invented wording, not wrong reasoning | STORM, arXiv 2402.14207, App. C.3 |
@@ -74,10 +74,10 @@ No key is ever sent to a source it does not belong to, and no email address is s
 
 ### 3.1 `search_papers(query, why)`
 
-- **Two searches in one call, merged:** OpenAlex by meaning (`search.semantic`, title, abstract and venue) and by keywords (`title_and_abstract.search`). Duplicates are merged by DOI, then by title and year, as in the skill's `merge`. Cost: 20 credits.
-- **arXiv is searched in the same call** and merged in, so preprints are not missed. arXiv is called at most once per search because of its 3-second rule.
+- **Two searches in one call, merged:** OpenAlex by meaning (`search.semantic`, title, abstract and venue) and by keywords (`search`, which covers title, abstract and full text). An earlier version used `title_and_abstract.search`, which needs every word in the title or abstract and came back empty for 6 of 10 test queries. Duplicates are merged by DOI, then by title and year, as in the skill's `merge`. Cost: 20 credits.
+- **arXiv is searched in the same call** and merged in, so preprints are not missed. arXiv is called at most once per search because of its 3-second rule. Its list counts half (`arxiv_weight` 0.5) in the fusion, because it matches words only and ranks by date, not by relevance.
 - **If OpenAlex refuses** (budget used up, outage), the call still answers from arXiv and says so.
-- **Relevance first, readable as tie-breaker:** the lists are merged by reciprocal rank fusion (`fusion_k` 10) and scored together with how much of the query the title and abstract contain. Query words that few candidates contain weigh more (inverse document frequency), so a specific word counts more than a common one. A paper whose full text can be read gets only a small bonus (`readable_bonus` x1.15), and a retracted paper is halved. A first version gave readability x1.5, and in Nick's test on 17 Dec it pushed readable but off-topic papers (fractography, strain) above relevant ones, so the bonus is now small.
+- **Relevance first, readable as tie-breaker:** the lists are merged by reciprocal rank fusion (`fusion_k` 10) and scored together with how much of the query the title and abstract contain: 65 % fused rank, 25 % title, 10 % abstract (`card_weights`). Query words that few candidates contain weigh more (inverse document frequency), so a specific word counts more than a common one. A paper whose full text can be read gets only a small bonus (`readable_bonus` x1.15), and a retracted paper is halved. A first version gave readability x1.5, and in Nick's test on 17 Dec it pushed readable but off-topic papers (fractography, strain) above relevant ones, so the bonus is now small.
 - **arXiv joins words with AND only:** the tool asks for the 3 most specific words, then 2 if nothing comes back, and drops an arXiv-only paper that contains less than half of the query's weighted words (`arxiv_min_match`).
 - **Returns 5 cards:** id, title, year, venue, times cited, "full text: yes / abstract only", and the first 2 lines of the abstract.
 - **`why`** is the agent's current hypothesis in one sentence. It is not used for the search, only written to the record, like `--intent` in the skill.
@@ -100,7 +100,7 @@ Before a paper is served, Crossref is asked about its DOI (free). The reply then
 
 The published version is preferred over an accepted manuscript or a preprint, and the reply says which version was read.
 
-**Passages:** the text is cut into paragraphs, each labelled with its section and page. They are ranked against `question` with BM25 (a standard word-matching score: free, fast, gives the same answer every time). A small bonus goes to Methods and Results, and the reference list is left out. The best 5 come back verbatim, about 1,500 words at most, each with a label such as `[W4392600809/P12 | 2.4 Training Parameters]` or, from a PDF, `[arXiv2401.01147/P19 | 2.1 Methods | p. 7]`. The paper's key is in the id, so ids never clash between papers. The list of section names comes too, so the next question can aim better.
+**Passages:** the text is cut into paragraphs, each labelled with its section and page. They are ranked against `question` with BM25 (a standard word-matching score: free, fast, gives the same answer every time). A small bonus goes to Methods and Results, and the reference list is left out. The best 8 come back verbatim, about 1,000 words on average and never more than 1,500 (a passage that would pass the budget is skipped, and a passage is at most 250 words), each with a label such as `[W4392600809/P12 | 2.4 Training Parameters]` or, from a PDF, `[arXiv2401.01147/P19 | 2.1 Methods | p. 7]`. The paper's key is in the id, so ids never clash between papers. The list of section names comes too, so the next question can aim better. `section` also reaches sub-sections: "Results" finds "3.1 Detail" under "3. Results", and in papers without numbers an ALL-CAPS heading counts as the parent of the headings below it. Tables from the structured copy are passages too (caption, then the cells row by row), and the reply lists them with their first words so the agent can ask for `section="Table 2"`. PDF text is Unicode-normalised (ligatures such as "fi" become two letters), and the author block with e-mail addresses before the first heading is dropped.
 
 Reading the same paper again with a new question uses the cache. That costs no credits, but it is still one of the 4 calls.
 
@@ -122,10 +122,12 @@ A proposal from the agent cites its sources as a list:
 or `"own reasoning"`. `supports` and `expect` are required (R10: link each decision to a testable expectation). `metric` and `direction` are optional: with them, `record_outcome(try, before, after)` writes down after the try whether the expectation came true. The summary then counts how often reading actually helped, which is a number for the talk. `check_evidence()` accepts an item only if:
 
 1. The passage was served to this track in this try or an earlier one.
-2. The quote is at least 40 characters long, has no ellipsis, and names `supports` and `expect`.
+2. The quote is at least 40 characters long, adds no ellipsis of its own, and names `supports` and `expect`.
 3. The quote is in that passage word for word. The only normalisations allowed are the skill's `norm_text`: Unicode compatibility, dash and quote variants, line-break hyphens and whitespace. No case folding, no word changes.
 
-On failure it says why, and where the quote really is if it sits in another passage. Title, DOI, year and page are added by code from the record. The agent loop (T5) rejects a proposal that fails. Under the plan's rule, two failures in a row count as a failed try.
+Three cases found in the review are handled on purpose. A final full stop that the passage does not have is ignored. An ellipsis that the paper itself prints is fine, only one the model adds is refused. A quote that leaves out a "no", "not", "never", "without" or similar from its own sentence is refused, because cutting it reverses the meaning.
+
+On failure it says why, where the quote really is if it sits in another passage, and otherwise the closest sentence of the cited passage, to copy exactly. The quote is not loosened to fit, so a changed number or word is still refused. A quote from an Introduction, related work or background section is accepted with a warning that it may report another paper's result. A paper marked retracted by OpenAlex or Crossref gets a warning in the read reply. Title, DOI, year and page are added by code from the record. The agent loop (T5) rejects a proposal that fails. Under the plan's rule, two failures in a row count as a failed try.
 
 ### 3.5 Session and record
 
@@ -218,7 +220,22 @@ Measured live on 17 Dec 2026: one search 3 to 4 s and 20 credits, one full-text 
 3. Live: one search and one read against OpenAlex with a key.
 4. Real model: one agent try with the Claude model the team picks. This is T6's "done when" from the plan.
 
-Status 17 Dec: 1 to 3 done (27 offline tests pass, including a scripted LangChain loop and the Anthropic adapter. Live search, read, arXiv PDF and budget checked). 4 waits for T5 and a model key.
+Status 17 Dec: 1 to 3 done (42 offline tests pass, including a scripted LangChain loop and the Anthropic adapter. Live search, read, arXiv PDF and budget checked). 4 waits for T5 and a model key.
+
+### 7.1 Review and measured changes (17 Dec)
+
+A Fable review on 15 real questions found the weak spots. Every change was then measured on the same cached papers, and only changes that measured better were kept (a change to plural folding measured neutral and was dropped).
+
+| Check | Before | After |
+|---|---|---|
+| Read: the answer is among the served passages (15 questions) | 10 of 15 | 12 of 15 |
+| Read: words served per read, mean | 646 | 1,010 |
+| Read: `section` filter finds the part asked for (3 cases) | 0 of 3 | 3 of 3 |
+| Quote check: right decision (13 cases from the review) | 5 of 13 | 13 of 13 |
+| Search: useful cards, blind judge (10 queries, 50 cards) | 43 of 50 | 44 of 50 |
+| Search: directly useful cards | 11 of 50 | 14 of 50 |
+
+Passages per read: 5 gave 11 of 15, 8 gave 12, 12 gave 12 with 300 more words, so 8 was chosen. Search got better on 6 queries, the same on 1 and worse on 3. The worst is "phase fraction" (8 useful cards before, 5 after), where full-text matching brings in papers from other fields. One search still costs 20 credits.
 
 ## 8. Build order
 
