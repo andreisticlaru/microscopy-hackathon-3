@@ -83,7 +83,7 @@ At most 4 literature calls per try, the same for every track, and no other sourc
 
 ## 5. The baseline B0
 
-**Configuration:** U-Net with a ResNet-34 encoder (ImageNet-pretrained), loss cross-entropy + Dice, martensite class weight 1, flip augmentation, full 512 × 512 fields (no cropping), learning rate 3·10⁻⁴, no post-processing. Fixed: AdamW (weight decay 10⁻⁴), batch size 8, cosine learning-rate decay over the 8-minute budget, mixed precision on the GPU, grayscale input.
+**Configuration:** U-Net with a ResNet-34 encoder (ImageNet-pretrained), loss cross-entropy + Dice, martensite class weight 1, flip augmentation, full 512 × 512 fields (no cropping), learning rate 3·10⁻⁴, no post-processing. Fixed: AdamW (weight decay 10⁻⁴), batch size 8, cosine learning-rate decay over the 8-minute budget, mixed precision on the GPU, grayscale input. In the 8 minutes B0 trains 263–266 epochs on the V100; training stops at the time limit, not at an epoch count.
 
 **Result** on the validation fields, 3 seeds (`results/split_v2/b0_summary.json`):
 

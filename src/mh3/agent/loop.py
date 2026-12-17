@@ -17,7 +17,7 @@ import time
 from mh3._deps import append_row, read_rows
 from mh3.agent.card import Analysis, Critique, HypothesisCard, card_config, verdict
 from mh3.agent.models import Router, UsageMeter, make_model
-from mh3.config import B0_CONFIG, keep_change
+from mh3.config import B0_CONFIG, KEEP_MAX_FRAC_MAE_WORSE_PP, KEEP_MIN_IOU_GAIN, SEARCH_SPACE, keep_change
 
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 SKILLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "skills")
@@ -86,13 +86,18 @@ def state_text(track, rows, best_cfg, ref_val, noise, tries_left, analysis):
     tried = [{"try": r["try"], "change": r.get("change"), "hypothesis": (r.get("card") or {}).get("hypothesis"),
               "status": r.get("status"), "iou_martensite": (r.get("val") or {}).get("iou_martensite"),
               "frac_mae_pp": (r.get("val") or {}).get("frac_mae_pp"), "decision": r.get("decision"),
-              "verdict": (r.get("verdict") or {}).get("verdict")} for r in rows]
+              "verdict": (r.get("verdict") or {}).get("verdict"), "epochs": r.get("epochs")} for r in rows]
+    changed = {k for r in rows for k in (r.get("change") or {})}
+    untried = {k: [o for o in opts if o != B0_CONFIG[k]] for k, opts in SEARCH_SPACE.items() if k not in changed}
     return "\n".join([
         f"Track {track}. Tries left: {tries_left}.",
         f"Current best configuration (the next try changes this): {json.dumps(best_cfg)}",
         f"Its validation scores (the reference for the keep rule): {json.dumps(ref_val)}",
         f"Seed noise band (2 x B0 std) per score: {json.dumps({k: round(v, 4) for k, v in noise.items()})}",
-        f"Logbook so far: {json.dumps(tried)}",
+        f"Keep threshold: martensite IoU at least +{KEEP_MIN_IOU_GAIN} over the reference, and frac_mae_pp at most "
+        f"{KEEP_MAX_FRAC_MAE_WORSE_PP} pp worse.",
+        f"Settings no try has changed yet (B0 value left out): {json.dumps(untried)}",
+        f"Logbook so far (epochs = epochs trained in the fixed training time; B0 about 265): {json.dumps(tried)}",
         f"Analysis of the last try: {json.dumps(analysis) if analysis else 'none yet'}",
     ])
 
@@ -325,6 +330,13 @@ class AgentLoop:
             row.update(run_id=res.run_id, status=res.status, val=val, gpu_seconds=res.gpu_seconds,
                        change=change, config=config, card=card.model_dump(), hypothesis=card.hypothesis,
                        sources=sources, citations=held.get("citations", []))
+            try:
+                if not res.run_dir:
+                    raise OSError("no run folder")
+                with open(os.path.join(res.run_dir, "train_meta.json")) as fh:
+                    row["epochs"] = json.load(fh).get("epochs")
+            except (OSError, TypeError, ValueError):
+                row["epochs"] = None
             if res.status != "ok":
                 row.update(decision="failed", decision_reason=(res.error or "")[-600:], verdict=None)
                 numbers = {"status": "failed", "error_tail": (res.error or "")[-1500:]}
@@ -334,6 +346,7 @@ class AgentLoop:
                            decision_reason=reason + ("" if best else " (vs B0 mean over seeds)"),
                            verdict=verdict(card.model_dump(), ref_val, val, self.noise))
                 numbers = {"decision": row["decision"], "decision_reason": row["decision_reason"],
+                           "epochs": row["epochs"], "reference_epochs": (best or {}).get("epochs") or "B0: about 265",
                            "prediction_verdict": row["verdict"], **error_pattern(res.val, ref_val, self.noise)}
                 if self.lit is not None:
                     row["outcomes"] = self.lit.record_outcome(t, ref_val, val, held.get("citations", []))
