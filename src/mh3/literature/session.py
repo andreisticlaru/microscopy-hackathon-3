@@ -18,6 +18,7 @@ from .settings import Settings
 
 OFF_MESSAGE = "Literature access is switched off for this run. No call was made."
 START, END = "<<<PAPER TEXT", "PAPER TEXT>>>"
+_EXCLUDED = "this paper is not available in this study"
 
 # One description per tool, shared by the LangChain and Anthropic adapters. Neutral on purpose: no topic
 # words, no hints about what works (a test checks this).
@@ -146,10 +147,18 @@ class LiteratureSession:
             return gate
         credits, notes = 0, []
         try:
+            asked = S.normalize_id(args["paper_id"])
+        except SourceError as e:
+            return self._fail("read_paper", args, str(e), t0)
+        if asked.lower() in self._excluded_keys():
+            return self._fail("read_paper", args, _EXCLUDED, t0)
+        try:
             rec, c = self._resolve(args["paper_id"])
             credits += c
         except SourceError as e:
             return self._fail("read_paper", args, str(e), t0)
+        if self._excluded(rec):
+            return self._fail("read_paper", args, _EXCLUDED, t0, credits=credits)
         crossref = None
         if self.s.use_crossref and rec.get("doi") and not rec["doi"].startswith("10.48550/"):
             try:
@@ -354,6 +363,8 @@ class LiteratureSession:
             # arXiv only matches words (it has no ranking by meaning), and a relaxed query lets in strays
             if rec.get("found_by") == ["arXiv"] and q and cover(title_words | abs_words) < self.s.arxiv_min_match:
                 continue
+            if self._excluded(rec):
+                continue
             w = self.s.card_weights
             sc = w["sources"] * fused[k] / top + w["title"] * title_cov + w["abstract"] * abs_cov
             if self._readable(rec):
@@ -362,6 +373,23 @@ class LiteratureSession:
                 sc *= 0.5
             score[k] = sc
         return [merged[k] for k in sorted(score, key=lambda k: -score[k])]
+
+    def _excluded_keys(self) -> set:
+        return {k.lower() for k in self.s.excluded_ids}
+
+    def _excluded(self, rec) -> bool:
+        """A paper no track may see (settings.excluded_ids, excluded_titles), under any of its ids or its title."""
+        keys = {str(rec.get("id") or "").lower()}
+        if rec.get("openalex"):
+            keys.add("openalex:" + str(rec["openalex"]).lower())
+        if rec.get("doi"):
+            keys.add("doi:" + str(rec["doi"]).lower())
+        if rec.get("arxiv"):
+            keys.add("arxiv:" + str(rec["arxiv"]).lower())
+        if keys & self._excluded_keys():
+            return True
+        title = P.tokens(rec.get("title") or "")[:8]
+        return bool(title) and any(P.tokens(t)[:8] == title for t in self.s.excluded_titles)
 
     def _resolve(self, raw) -> tuple[dict, int]:
         pid = S.normalize_id(raw)

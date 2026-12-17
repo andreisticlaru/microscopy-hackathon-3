@@ -22,6 +22,14 @@ class Settings:
     min_quote_chars: int = 40         # shortest quote the evidence check accepts
     require_expectation: bool = True  # R10: every cited quote names the setting it supports and what should change
 
+    # --- papers no track may see (leakage, T7). The dataset paper names a working method and reports scores
+    # on our 7 test fields. Journal paper and arXiv preprint; the title catches copies under other ids.
+    # The agent only learns "not available in this study", not why.
+    excluded_ids: tuple = ("openalex:W4397043556", "doi:10.1016/j.matdes.2024.113031",
+                           "doi:10.48550/arxiv.2401.01147", "arxiv:2401.01147")
+    excluded_titles: tuple = ("Automated segmentation of large image datasets using artificial intelligence "
+                              "for microstructure characterisation",)
+
     # --- search
     semantic_results: int = 25        # OpenAlex search.semantic, 10 credits a call
     keyword_results: int = 25         # OpenAlex search= (words in title, abstract and full text), 10 credits a call
