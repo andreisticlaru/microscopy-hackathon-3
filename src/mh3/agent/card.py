@@ -23,6 +23,7 @@ class SettingChange(BaseModel):
 class EvidenceItem(BaseModel):
     passage: str = Field(description="passage id exactly as read_paper returned it, e.g. W123/P12")
     quote: str = Field(description="words copied verbatim from that passage")
+    supports: str = Field(description="the menu setting this quote supports, e.g. lr")
     expect: str = Field(description="what this passage makes you expect for this try")
 
 

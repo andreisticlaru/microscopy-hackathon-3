@@ -190,7 +190,7 @@ class FakeLit:
 def test_literature_evidence_checked(tmp_path, summary, monkeypatch):
     import mh3.literature
     monkeypatch.setattr(mh3.literature, "langchain_tools", lambda lit: [])
-    ev = lambda p: {**card(), "evidence": [{"passage": p, "quote": "q", "expect": "up"}], "own_reasoning": None}
+    ev = lambda p: {**card(), "evidence": [{"passage": p, "quote": "q", "supports": "lr", "expect": "up"}], "own_reasoning": None}
     lit = FakeLit()
     main = [call("ask_researcher", {"question": "lr?"}, 0), call("submit_card", ev("P9"), 1),
             call("submit_card", ev("P1"), 2)]

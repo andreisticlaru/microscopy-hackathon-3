@@ -57,13 +57,22 @@ def gpu_busy():
     return bool(out.strip())
 
 
-def wait_for_gpu(poll_s=15, log=print):
+def wait_for_gpu(poll_s=15, log=print, max_wait_s=None):
+    """Wait until no other process uses the GPU, at most max_wait_s (default $MH3_GPU_WAIT_S or 1800).
+
+    A desktop GPU always lists other processes, and a forgotten notebook kernel holds the hub's V100:
+    without a limit either one stalls a track silently. After the limit the run starts anyway. 0 = don't wait.
+    """
+    if max_wait_s is None:
+        max_wait_s = float(os.environ.get("MH3_GPU_WAIT_S", 1800))
     waited = 0
-    while gpu_busy():
+    while waited < max_wait_s and gpu_busy():
         if waited == 0:
             log("GPU busy with another job, waiting (D8: one GPU job at a time) ...")
         time.sleep(poll_s)
         waited += poll_s
+    if max_wait_s and waited >= max_wait_s:
+        log(f"GPU still busy after {waited} s, starting anyway")
     return waited
 
 

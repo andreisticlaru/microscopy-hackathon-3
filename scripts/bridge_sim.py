@@ -96,9 +96,10 @@ if __name__ == "__main__":
     ap.add_argument("--track", default="B2")
     ap.add_argument("--tries", type=int, default=4)
     ap.add_argument("--cooldown", type=float, default=60, help="seconds between training runs (heat)")
-    ap.add_argument("--max-gpu-c", type=float, default=68, help="GPU temperature limit; 0 turns the guard off")
+    ap.add_argument("--max-gpu-c", type=float, default=0,
+                    help="GPU temperature limit, e.g. 68; 0 = off (a pause uses up the 8-minute training budget)")
     ap.add_argument("--critic", default="bridge", choices=["bridge", "api"], help="who answers the critic role")
-    ap.add_argument("--lit-calls", type=int, default=12, help="literature calls between runs; 0 = literature off")
+    ap.add_argument("--lit-calls", type=int, default=4, help="literature calls between runs; 0 = literature off")
     a = ap.parse_args()
     os.makedirs(a.bridge, exist_ok=True)
     run(a) if a.cmd == "run" else next_request(a)

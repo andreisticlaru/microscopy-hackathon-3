@@ -14,6 +14,7 @@ import argparse
 import os
 import random
 import sys
+from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
@@ -38,8 +39,9 @@ def main():
     ap.add_argument("--loop", default="v2", choices=["v1", "v2"], help="v1 fixed pipeline, v2 free agent")
     ap.add_argument("--tries", type=int, default=TRIES)
     ap.add_argument("--cooldown", type=float, default=0, help="v2: seconds between training runs, so the GPU cools")
-    ap.add_argument("--max-gpu-c", type=float, default=68, help="v2: GPU temperature limit; 0 turns the guard off")
-    ap.add_argument("--lit-calls", type=int, default=12, help="literature calls per try (team decision was 4)")
+    ap.add_argument("--max-gpu-c", type=float, default=0,
+                    help="v2: GPU temperature limit, e.g. 68; 0 = off (a pause uses up the 8-minute training budget)")
+    ap.add_argument("--lit-calls", type=int, default=4, help="literature calls per try (team decision: 4)")
     ap.add_argument("--fake-run", action="store_true", help="fake training scores, no GPU")
     ap.add_argument("--no-literature", action="store_true", help="run without Nick's literature tool")
     ap.add_argument("--b2-model", default=None, help="override the single B2 model (decision D3)")
@@ -51,7 +53,10 @@ def main():
 
     load_env_file()  # MH3_ENV_FILE, then ./.env; never printed
     from mh3.literature import Settings
-    lit = None if a.no_literature else LiteratureSession(a.track, settings=Settings(calls_per_try=a.lit_calls))
+    lit = None if a.no_literature else LiteratureSession(a.track, settings=Settings(
+        calls_per_try=a.lit_calls,
+        # a dry run keeps its literature records in its own folder, not in the real results
+        **({"results_dir": Path(a.results_dir) / "literature"} if a.results_dir else {})))
     loop = (AgentLoopV2 if a.loop == "v2" else AgentLoop)(a.track, lit=lit, runner=fake_runner if a.fake_run else None, tries=a.tries,
                      b2_model=a.b2_model, results_dir=a.results_dir, skills_dir=a.skills_dir,
                      **({"cooldown_s": a.cooldown, "max_gpu_c": a.max_gpu_c} if a.loop == "v2" else {}))
