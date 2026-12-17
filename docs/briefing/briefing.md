@@ -32,6 +32,11 @@ On the 20 validation fields, all pixels with label 255 left out:
 | `precision_martensite`, `recall_martensite` | of the pixels predicted as martensite, the share that is martensite; of the true martensite pixels, the share found |
 | `frac_err_pp` | mean over fields of (predicted − true) martensite area fraction, in percentage points. The fraction is martensite pixels ÷ non-ignored pixels. Negative means too little martensite |
 | `frac_mae_pp` | mean over fields of the absolute fraction error, in percentage points |
+| `precision_ferrite`, `recall_ferrite`, `frac_err_pp_ferrite`, `frac_mae_pp_ferrite` | the same for ferrite |
+| `boundary_err_rate`, `interior_err_rate` | share of wrong pixels within 2 px of a true ferrite–martensite boundary, and everywhere else |
+| `boundary_share_of_errors` | share of all wrong pixels that lie in that boundary band |
+| `small_regions`, `small_regions_missed` | true martensite regions smaller than 200 px, and how many of them the prediction covers less than half of |
+| `false_regions` | predicted martensite regions of which less than half is true martensite |
 
 Every run also writes its validation predictions and an **error map** per field: red = martensite the model missed, blue = ferrite predicted as martensite, yellow = ignored pixels.
 
@@ -47,11 +52,34 @@ One try = one training run with a configuration, about 8 minutes of training on 
   ```
 - **Agents (B2, B3):** the same run through their `train` tool.
 
-**What you may change:** ⟦TEAM DECISION: either "the settings in `src/mh3/config.py` (`SEARCH_SPACE`)", or "anything, including new code"⟧
+**What you may change:** ⟦TEAM DECISION: either the settings menu below, or anything, including new code. *Proposed (Nick): the menu.*⟧
+
+| Setting | Options |
+|---|---|
+| `arch` | unet, unetplusplus, fpn |
+| `encoder` | resnet18, resnet34, efficientnet-b0 (ImageNet-pretrained) |
+| `loss` | ce, ce+dice, focal+dice |
+| `martensite_weight` | 1, 2, 4 |
+| `augment` | none, flips, flips+brightness, flips+brightness+scale |
+| `crop` | 256, 512 |
+| `lr` | 0.0001, 0.0003, 0.001 |
+| `postprocess` | none, closing |
 
 **Fixed for every track:** the split, the scoring, the GPU, and ⟦TEAM DECISION: budget per try and number of tries per track⟧.
 
-**Literature:** search and read papers with the shared literature tool (`python -m mh3.literature search|read`, or the agent's `search_papers` / `read_paper` tools). Same sources for every track. ⟦TEAM DECISION: whether other sources are allowed for B1⟧
+**Failed runs:** ⟦TEAM DECISION. *Proposed (Nick): a run that crashes or runs longer than 15 minutes still counts as a try.*⟧
+
+**Literature:** search and read papers with the shared literature tool. Same sources for every track.
+- **Agents:** the `search_papers` and `read_paper` tools.
+- **Researcher (B1):**
+  ```bash
+  python -m mh3.literature search "<query>" --why "<hypothesis>" --track B1 --try <n>
+  python -m mh3.literature read <paper id> --question "<question>" --track B1 --try <n>
+  ```
+
+⟦TEAM DECISION. *Proposed (Nick): 4 literature calls per try for every track, B1 included, and no other sources for B1.*⟧
+
+**AI use in B1:** ⟦TEAM DECISION. *Proposed (Nick): the researcher uses no AI for design decisions (what to try, what to read, how to interpret a result), only for running commands.*⟧
 
 ## 5. The baseline B0
 
@@ -70,7 +98,7 @@ One try = one training run with a configuration, about 8 minutes of training on 
 
 Rerunning B0 with another seed moves martensite IoU by about ±0.002 (2 × std). Smaller differences between two tries cannot be told apart from chance. Per-field scores are in each run's `scores_val.json` (`results/split_v2/runs/`).
 
-⟦TEAM DECISION: a shared rule for when a change counts as an improvement, or none⟧
+⟦TEAM DECISION: a shared rule for when a change counts as an improvement, or none. *Proposed (Nick), the rule already in `src/mh3/config.py`:* a try is kept if martensite IoU rises by at least 0.005 and the martensite fraction error (`frac_mae_pp`) gets no more than 0.5 pp worse. The first try of a track is compared with the B0 mean, later tries with the best kept one.⟧
 
 ## 6. What to record for every try
 
@@ -87,3 +115,7 @@ Also record your effort:
 - **Agents:** LLM calls, tokens and time.
 
 Failed and unhelpful tries stay in the log.
+
+## 7. After the last try
+
+⟦TEAM DECISION. *Proposed (Nick):* rerun the best configuration with 2 more seeds, so its result has a spread like B0's. Then the team scores it once on the 7 test fields. No tuning after that.⟧
