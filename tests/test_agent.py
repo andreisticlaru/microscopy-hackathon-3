@@ -179,8 +179,9 @@ class FakeLit:
         cites = [{"passage": i["passage"]} for i in items if isinstance(i, dict) and i["passage"] == "P1"]
         return EvidenceResult(not bad, bad, cites, [])
 
-    def record_outcome(self, t, before, after):
+    def record_outcome(self, t, before, after, citations=None):
         self.outcomes.append(t)
+        self.scored = citations
         return []
 
     def try_summary(self, t):
@@ -199,6 +200,7 @@ def test_literature_evidence_checked(tmp_path, summary, monkeypatch):
     row = loop.run_track()
     assert row["rejected_cards"] == [["P9: not read"]] and row["sources"] == ["P1"]
     assert lit.tries == [1] and lit.outcomes == [1] and row["literature"] == {"try": 1}
+    assert lit.scored == [{"passage": "P1"}]  # only the card that was run, not the rejected P9 card
     assert "researcher" in [c["role"] for c in row["model_choices"]]
 
 

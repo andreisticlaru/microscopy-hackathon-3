@@ -336,7 +336,7 @@ class AgentLoop:
                 numbers = {"decision": row["decision"], "decision_reason": row["decision_reason"],
                            "prediction_verdict": row["verdict"], **error_pattern(res.val, ref_val, self.noise)}
                 if self.lit is not None:
-                    row["outcomes"] = self.lit.record_outcome(t, ref_val, val)
+                    row["outcomes"] = self.lit.record_outcome(t, ref_val, val, held.get("citations", []))
             self.emit("verdict", decision=row["decision"], reason=row["decision_reason"], verdict=row["verdict"])
             self.emit("step", step="analyse")
             row["analysis"] = self._analyse(state, card, numbers)

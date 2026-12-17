@@ -325,7 +325,7 @@ class AgentLoopV2:
                        verdict=verdict(card.model_dump(), ref, val, self.noise),
                        errors=error_pattern(res.val, ref, self.noise), per_image=res.val.get("per_image"))
             if self.lit is not None:
-                row["outcomes"] = self.lit.record_outcome(t, ref, val)
+                row["outcomes"] = self.lit.record_outcome(t, ref, val, citations)
         self.emit("step", step="verdict")
         self.emit("verdict", decision=row["decision"], reason=row["decision_reason"], verdict=row["verdict"])
         if self.lit is not None:
