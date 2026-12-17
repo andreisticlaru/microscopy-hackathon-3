@@ -100,7 +100,7 @@ def run_experiment(config, track, seed=0, idea="", sources=(), actor="human", *,
     results_dir = results_dir or os.environ.get("MH3_RESULTS", os.path.join(REPO, "results"))
     data_root = data_root or os.environ.get("MH3_DATA", os.path.join(REPO, "data"))
     split_path = split_path or os.environ.get(
-        "MH3_SPLIT", os.path.join(REPO, "data", "splits", "split_v1.json"))
+        "MH3_SPLIT", os.path.join(REPO, "data", "splits", "split_v2.json"))
 
     run_id = _run_id(track, cfg, seed)
     run_dir = os.path.join(results_dir, "runs", run_id)

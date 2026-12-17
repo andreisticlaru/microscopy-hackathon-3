@@ -47,7 +47,7 @@ On a laptop without a GPU, use `--index-url https://download.pytorch.org/whl/cpu
 Point the code at the data (layout in super plan 3.2), then run one try per command, from the repo root:
 
 ```bash
-export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v1.json
+export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v2.json
 python scripts/run_experiment.py --track smoke --max-epochs 1 --no-log   # 1-minute check
 python scripts/run_experiment.py --track B0 --seed 0                     # one B0 run, ~10 min
 python scripts/summarize_track.py --track B0                             # mean and std over seeds
