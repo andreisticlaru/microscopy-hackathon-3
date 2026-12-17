@@ -10,6 +10,47 @@ Part of #21. Written for loop v2 (`src/mh3/agent/loop_v2.py`, commit 8d31986). A
 
 Every file starts with the same two lines: `# <title>` and `Role: <role>. Use when: <trigger>.` The 5-line header above that is our vault's bookkeeping: cut it when you copy a file into `src/mh3/agent/skills/` (command at the end).
 
+## How to apply (for you or your Claude)
+
+1. Copy the three files of `skills/default/` into `src/mh3/agent/skills/` without the header (command at the end). Nothing else changes: `SKILLS_BY_ROLE` in `loop_v2.py` already loads `research`, `propose`, `analyse` for main and `critic` for the critic.
+2. A file marked **replaces X** below is an alternative to X, not an addition: to try it, copy it in under the name X (for example `propose-minimal.md` as `propose.md`). Never load two files that replace the same X.
+3. A file marked **adds** is new text. Either list its name in `SKILLS_BY_ROLE` (then it goes into every call) or push it from code at its trigger (section 2).
+4. Give B2 and B3 the same files. Rerun `tests/test_agent.py` after any change.
+5. Files that clash if loaded together: `read-error-map` and `field-errors` (two procedures for one table); `stuck` and `deepen-broaden-pivot` (opposite orders after two inconclusive runs); `run-outcomes` bends the `hypothesis` format of `card.py`.
+
+## Index of all 26 skills
+
+Words are the text an agent reads (header cut). Verdict from the independent review in [notes/review.md](notes/review.md).
+
+| File | Role | Replaces / adds | Use when (line 2 of the file) | Words | Verdict |
+|---|---|---|---|---|---|
+| default/propose | main | replaces your propose | before each run, again after each result | 390 | use |
+| default/research | main | replaces your research | before a literature call | 250 | use |
+| default/analyse | main | replaces your analyse | a run returned a result | 352 | use |
+| on-demand/read-error-map | main | adds | a run finished ok | 309 | push from code |
+| on-demand/failed-run | main | adds | a run returned decision `failed` | 296 | push from code |
+| on-demand/stuck | main | adds | last two verdicts refuted or inconclusive, more than one run left | 290 | push from code |
+| on-demand/last-try | main | adds | one run left | 316 | push from code |
+| test/propose-minimal | main | replaces propose | before each run | 104 | test |
+| test/research-minimal | main | replaces research | before a literature call | 114 | test |
+| test/critic-reversal | critic | replaces critic | a card arrives for review | 326 | test |
+| extra/propose-overthink-scientific | main | replaces propose | before each run; five passes | 469 | drop |
+| extra/propose-strong-inference | main | replaces propose | before each run; each run rules something out | 297 | drop |
+| extra/propose-bayesian | main | replaces propose | before each run; weigh how likely each explanation is | 362 | drop |
+| extra/propose-premortem | main | replaces propose | a draft card exists | 315 | drop |
+| extra/propose-council | main | replaces propose | two or three candidate runs, cannot choose | 281 | drop |
+| extra/critic-premortem | critic | replaces critic | a card arrives for review | 237 | drop |
+| extra/critic-council | critic | replaces critic | a card arrives for review | 260 | drop |
+| extra/research-skeptic | main | replaces research | before a literature call | 258 | drop |
+| extra/read-figure | main | adds | `read_paper` serves a table or caption | 389 | drop |
+| extra/claim-audit | main | adds | a paper passage reports a number you may use | 314 | drop |
+| extra/field-errors | main | adds (clashes with read-error-map) | calling `inspect_errors` | 351 | drop |
+| extra/validate-result | main | adds | the headline score went up | 347 | drop |
+| extra/deepen-broaden-pivot | main | adds (clashes with stuck) | a result arrived, before planning | 343 | drop |
+| extra/run-outcomes | main | adds | a draft card, before `run_experiment` | 292 | drop |
+| extra/track-report | main | adds | before `finish` (summary is not saved today) | 292 | drop |
+| extra/model-choice | none | proposal only | B3, if an LLM replaced `Router.pick()` | 333 | drop |
+
 ## 1. Default set: use as is
 
 | File | Goes to | Words |
