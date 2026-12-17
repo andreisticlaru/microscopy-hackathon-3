@@ -273,11 +273,12 @@ class AgentLoop:
         state = state_text(self.track, rows, best_cfg, ref_short, self.noise, self.tries - t + 1, analysis)
         self.emit("try_start", track=self.track, attempt=t, config=best_cfg, reference=ref_short, noise=self.noise)
 
-        held, feedback, previous, critique, critiques, research = {}, None, "", None, [], []
+        held, feedback, previous, critique, critiques, research, rejected = {}, None, "", None, [], [], []
         for rnd in range(CRITIC_ROUNDS + 1):
             self.emit("step", step="propose", round=rnd)
             held = self._propose(state, best_cfg, rows, feedback, previous)
             research += held["research"]
+            rejected += held.get("rejected", [])  # every round, not only the last one
             card = held.get("obj")
             if card is None:
                 break
@@ -296,7 +297,7 @@ class AgentLoop:
 
         row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track, "try": t, "seed": 0,
                "actor": f"agent-{self.track}", "human_minutes": 0, "critique": critiques,
-               "rejected_cards": held.get("rejected", [])}
+               "rejected_cards": rejected}
         card = held.get("obj")
         if card is None:  # decision D7: counts as a try, like a crash
             row.update(status="failed", decision="failed", run_id=None, val=None, gpu_seconds=0.0, change={},

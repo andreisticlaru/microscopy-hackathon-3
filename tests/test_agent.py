@@ -278,3 +278,14 @@ def test_revise_round_gets_previous_card_and_research(tmp_path, summary, monkeyp
     assert "Your previous card" in prompts[1] and "Question: lr?" in prompts[1]
     # only the quote about the changed setting carries the card's metric (its outcome gets scored)
     assert "metric" in seen[0][0] and "metric" not in seen[0][1]
+
+
+def test_rejected_cards_kept_from_every_propose_round(tmp_path, summary):
+    revise = [call("submit_review", {"verdict": "revise", "issues": ["no control"]})]
+    main = [[call("submit_card", card(lr="7"), 0), call("submit_card", card(), 1)],
+            [call("submit_card", card(lr="9"), 0), call("submit_card", card(lr="0.0001"), 1)]]
+    loop = make(tmp_path, summary, script({"main": main, "critic": [revise, go()], "analyst": [analysis()]}),
+                fake_runner(0.79))
+    loop.run_track()
+    rejected = loop_rows(tmp_path)[0]["rejected_cards"]
+    assert len(rejected) == 2 and "7" in rejected[0][0] and "9" in rejected[1][0]
