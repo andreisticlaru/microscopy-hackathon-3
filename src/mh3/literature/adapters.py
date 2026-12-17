@@ -8,6 +8,8 @@ Anthropic SDK directly (David's scripts/agent_loop.py uses it today):
 
 from __future__ import annotations
 
+from typing import Optional  # module level: string annotations are resolved against module globals
+
 from .session import TOOLS, LiteratureSession
 
 
@@ -25,7 +27,6 @@ def _call(lit: LiteratureSession, name: str, args: dict) -> tuple[str, dict]:
 def langchain_tools(lit: LiteratureSession) -> list:
     """StructuredTools for any LangChain chat model with tool calling. The model gets the text; our code gets
     the record row in ToolMessage.artifact. Tool errors come back as text, the loop never crashes."""
-    from typing import Optional
 
     from langchain_core.tools import StructuredTool
     from pydantic import BaseModel, Field, create_model
