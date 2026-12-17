@@ -115,25 +115,40 @@ def _safe_query(q: str) -> str:
     return " ".join(re.sub(r"[,|:!\"]", " ", q).split())
 
 
-def openalex_search(net: Net, query: str, semantic_n: int, keyword_n: int) -> tuple[list[list[dict]], list[Reply], list[str]]:
-    """Two ranked lists (by meaning, by keywords). Each list fails on its own.
+def openalex_search(net: Net, query: str, semantic_n: int, keyword_n: int,
+                    keyword_mode: str = "search") -> tuple[list[list[dict]], list[Reply], list[str]]:
+    """Ranked lists (by meaning, by keywords). Each list fails on its own.
 
-    The keyword list uses OpenAlex's plain search=, which also looks in full texts. The stricter
-    title_and_abstract.search needs every word in the title or abstract and returned nothing for most
-    realistic queries (Fable review, 17 Dec: 6 of 10 queries empty)."""
+    keyword_mode: "search" uses OpenAlex's plain search=, which also looks in full texts. "title_abstract"
+    uses title_and_abstract.search, which needs every word in the title or abstract and returned nothing
+    for 6 of 10 realistic queries (Fable review, 17 Dec). "both" asks for both lists (10 more credits).
+    "fallback" asks title_and_abstract first and search= only when that finds fewer than 5 papers."""
+    safe = _safe_query(query)
+    asks = [("meaning", {"search.semantic": query})]
+    if keyword_mode in ("title_abstract", "both", "fallback"):
+        asks.append(("title and abstract", {"filter": "title_and_abstract.search:" + safe}))
+    if keyword_mode in ("search", "both"):
+        asks.append(("keywords", {"search": safe}))
     lists, replies, notes = [], [], []
-    for how, params in (
-            ("meaning", {"search.semantic": query, "per_page": semantic_n, "select": _OA_FIELDS}),
-            ("keywords", {"search": _safe_query(query), "per_page": keyword_n, "select": _OA_FIELDS})):
+
+    def ask(how, params):
+        n = semantic_n if how == "meaning" else keyword_n
         try:
-            data, reply = _openalex_get(net, OPENALEX, params)
+            data, reply = _openalex_get(net, OPENALEX, {**params, "per_page": n, "select": _OA_FIELDS})
             replies.append(reply)
             recs = [openalex_record(w) for w in data.get("results", [])]
             for r in recs:
                 r["found_by"] = [f"OpenAlex ({how})"]
             lists.append(recs)
+            return recs
         except SourceError as e:
             notes.append(f"OpenAlex search by {how} failed: {e}")
+            return None
+
+    for how, params in asks:
+        got = ask(how, params)
+        if keyword_mode == "fallback" and how == "title and abstract" and (got is None or len(got) < 5):
+            ask("keywords", {"search": safe})
     return lists, replies, notes
 
 

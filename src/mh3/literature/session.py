@@ -101,11 +101,12 @@ class LiteratureSession:
         if not args["query"]:
             return self._fail("search_papers", args, "the query is empty", t0)
         lists, notes, credits = [], [], 0
-        if self._openalex_ok(20):
-            got, replies, n = S.openalex_search(self.net, args["query"], self.s.semantic_results, self.s.keyword_results)
+        if self._openalex_ok(30):
+            got, replies, n = S.openalex_search(self.net, args["query"], self.s.semantic_results, self.s.keyword_results,
+                                                self.s.keyword_mode)
             lists += [(lst, 1.0) for lst in got]
             notes += n
-            if len(got) == 2 and not got[1]:
+            if len(got) >= 2 and not any(got[1:]):
                 notes.append("the keyword search found nothing; fewer, more specific words match more")
             credits += self._count(replies)
         else:

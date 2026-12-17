@@ -532,6 +532,25 @@ class AfterReview(Base):
         ranked = self.lit._merge([([a], 1.0), ([o], 1.0)], "counting grains in pictures")
         self.assertEqual([r["id"] for r in ranked], ["arxiv:1", "openalex:W1"])   # same weight: list order decides
 
+    def test_keyword_modes(self):
+        """title_and_abstract.search is a filter in OpenAlex; as a plain parameter it gets HTTP 400."""
+        import shutil
+        cases = {"search": ({"search.semantic", "search"}, 20), "title_abstract": ({"search.semantic", "filter"}, 20),
+                 "both": ({"search.semantic", "filter", "search"}, 30), "fallback": ({"search.semantic", "filter"}, 20)}
+        for mode, (asked, credits) in cases.items():
+            shutil.rmtree(Path(self.tmp.name) / "cache", ignore_errors=True)
+            self.fake.urls.clear()
+            _, row = self.session(keyword_mode=mode).search_papers("counting grains", "why")
+            qs = [dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(u).query)) for u in self.fake.urls
+                  if "api.openalex.org/works?" in u]
+            kinds = {k for q in qs for k in ("search.semantic", "search", "filter") if k in q}
+            self.assertEqual(kinds, asked, mode)
+            self.assertEqual(len(qs), len(asked), mode)
+            self.assertEqual(row["credits"], credits, mode)
+            for q in qs:
+                if "filter" in q:
+                    self.assertTrue(q["filter"].startswith("title_and_abstract.search:"), mode)
+
     def test_pdf_email_block_dropped(self):
         pages = ["A Title Of The Paper\nJane Doe, jane.doe@uni.example.org, Some University\n\n"
                  "1 Introduction\nSome words here about the work that is done in this paper and more."]

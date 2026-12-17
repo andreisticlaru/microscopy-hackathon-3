@@ -25,6 +25,9 @@ class Settings:
     # --- search
     semantic_results: int = 25        # OpenAlex search.semantic, 10 credits a call
     keyword_results: int = 25         # OpenAlex search= (words in title, abstract and full text), 10 credits a call
+    # search | title_abstract | both | fallback (see sources.openalex_search). Measured 17 Dec on 10 queries,
+    # grade sum of a blind judge: search 58, both 52 (10 more credits), fallback 49, title_abstract 39
+    keyword_mode: str = "search"
     arxiv_results: int = 10           # arXiv API, free
     readable_bonus: float = 0.15      # small bonus for papers whose full text can be read: breaks near-ties only
     arxiv_weight: float = 0.5         # arXiv's list counts half: its search only matches words, it does not rank by meaning
