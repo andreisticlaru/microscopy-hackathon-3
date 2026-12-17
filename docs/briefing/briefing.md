@@ -1,13 +1,13 @@
 # Briefing: phase segmentation of DP800 steel
 
-Every track starts from this page and nothing else: the researcher (B1) and the agents (B2, B3). Your own history (your logbook, what you read) builds up from here.
+Every track starts from this page and nothing else: the agents B2 (one LLM) and B3 (an LLM chosen per task). Your own history (your logbook, what you read) builds up from here.
 
 ## 1. Goal
 
 Develop a deep-learning model that segments SEM images of DP800 dual-phase steel into **ferrite** and **martensite**, and improve it, starting from the common baseline B0 (section 5). What counts is the validation result of your final configuration and how you got there:
 - **Accuracy:** per-phase IoU, mean IoU, precision and recall.
 - **Phase-area fraction:** how well the model's martensite area fraction per image matches the ground truth. This is the number a metallurgist reads from such an image.
-- **Effort:** your time, compute and (for agents) LLM use.
+- **Effort:** compute, time and LLM use.
 
 There is no single right answer, and you are not expected to find a global optimum. Report the best configuration you observed, keep unsuccessful tries, and link each decision to the evidence behind it.
 
@@ -44,15 +44,9 @@ Every run also writes its validation predictions and an **error map** per field:
 
 One try = one training run with a configuration, about 8 minutes of training on the V100 GPU, then prediction and scoring on the validation fields. One GPU job runs at a time.
 
-- **Researcher (B1):** from the repo root on the TU Wien JupyterHub:
-  ```bash
-  python scripts/run_experiment.py --track B1 --set <setting>=<value> \
-      --hypothesis "<what you expect, and why>" --idea "<short name>" \
-      --source "<paper id, or 'own reasoning'>" --human-minutes <n>
-  ```
-- **Agents (B2, B3):** the same run through their `train` tool.
+You start a try through your `train` tool with a configuration.
 
-**What you may change:** ⟦TEAM DECISION: either the settings menu below, or anything, including new code. *Proposed (Nick): the menu.*⟧
+**What you may change:** only the settings in this menu (`SEARCH_SPACE` in `src/mh3/config.py`); no code changes. A try may change one setting or several.
 
 | Setting | Options |
 |---|---|
@@ -65,21 +59,11 @@ One try = one training run with a configuration, about 8 minutes of training on 
 | `lr` | 0.0001, 0.0003, 0.001 |
 | `postprocess` | none, closing |
 
-**Fixed for every track:** the split, the scoring, the GPU, and ⟦TEAM DECISION: budget per try and number of tries per track⟧.
+**Budget:** **4 tries**, each with 8 minutes of training (as B0). Fixed for every track: the split, the scoring, the GPU and everything not in the menu (see B0's fixed settings in section 5).
 
-**Failed runs:** ⟦TEAM DECISION. *Proposed (Nick): a run that crashes or runs longer than 15 minutes still counts as a try.*⟧
+**Failed runs:** a run that crashes or runs longer than 15 minutes still counts as one of your 4 tries.
 
-**Literature:** search and read papers with the shared literature tool. Same sources for every track.
-- **Agents:** the `search_papers` and `read_paper` tools.
-- **Researcher (B1):**
-  ```bash
-  python -m mh3.literature search "<query>" --why "<hypothesis>" --track B1 --try <n>
-  python -m mh3.literature read <paper id> --question "<question>" --track B1 --try <n>
-  ```
-
-⟦TEAM DECISION. *Proposed (Nick): 4 literature calls per try for every track, B1 included, and no other sources for B1.*⟧
-
-**AI use in B1:** ⟦TEAM DECISION. *Proposed (Nick): the researcher uses no AI for design decisions (what to try, what to read, how to interpret a result), only for running commands.*⟧
+**Literature:** search and read papers only with the `search_papers` and `read_paper` tools, **at most 4 calls per try** (failed calls count). Same sources for every track.
 
 ## 5. The baseline B0
 
@@ -95,10 +79,15 @@ One try = one training run with a configuration, about 8 minutes of training on 
 | martensite precision / recall | 0.892 / 0.890 |
 | martensite fraction error, mean absolute | 1.41 ± 0.20 pp |
 | martensite fraction error, signed | −0.05 ± 0.09 pp |
+| ferrite precision / recall | 0.956 / 0.957 |
+| error rate within 2 px of a phase boundary / everywhere else | 0.288 / 0.026 |
+| share of all errors in the boundary band | 0.644 |
+| small martensite regions missed | 85.7 of 213 |
+| false martensite regions | 164.7 |
 
 Rerunning B0 with another seed moves martensite IoU by about ±0.002 (2 × std). Smaller differences between two tries cannot be told apart from chance. Per-field scores are in each run's `scores_val.json` (`results/split_v2/runs/`).
 
-⟦TEAM DECISION: a shared rule for when a change counts as an improvement, or none. *Proposed (Nick), the rule already in `src/mh3/config.py`:* a try is kept if martensite IoU rises by at least 0.005 and the martensite fraction error (`frac_mae_pp`) gets no more than 0.5 pp worse. The first try of a track is compared with the B0 mean, later tries with the best kept one.⟧
+**Keep rule** (`keep_change()` in `src/mh3/config.py`): a try is **kept** if martensite IoU rises by at least 0.005 **and** the martensite fraction error (`frac_mae_pp`) gets no more than 0.5 pp worse; otherwise it is **reverted**, and the next try starts again from the best kept configuration. The first try is compared with the B0 mean, later tries with the best kept one.
 
 ## 6. What to record for every try
 
@@ -110,12 +99,10 @@ After the run:
 - **result:** the scores;
 - **decision:** keep it or go back, and why.
 
-Also record your effort:
-- **B1:** your minutes (reading, thinking, analysis), with setup work recorded separately.
-- **Agents:** LLM calls, tokens and time.
+Also record your effort: LLM calls, models, tokens and time.
 
 Failed and unhelpful tries stay in the log.
 
 ## 7. After the last try
 
-⟦TEAM DECISION. *Proposed (Nick):* rerun the best configuration with 2 more seeds, so its result has a spread like B0's. Then the team scores it once on the 7 test fields. No tuning after that.⟧
+The team scores your best configuration once on the 7 test fields. No tuning after that. ⟦STILL OPEN: whether the best configuration first gets 2 more seeds, so its result has a spread like B0's.⟧

@@ -1,8 +1,8 @@
 # T7: the shared briefing (draft)
 
-[`briefing.md`](briefing.md) is **the one page every track starts from**: Daniel for B1, and the agents for B2 and B3. That is R9 ("same B0 information, evaluation rules, compute and literature access"). The agents get the file as it is, so **this README is for the team only**: never put it in an agent's context.
+[`briefing.md`](briefing.md) is **the one page every agent track starts from**: B2 and B3. That is R9 ("same B0 information, evaluation rules, compute and literature access"). The agents get the file as it is, so **this README is for the team only**: never put it in an agent's context.
 
-Status: **draft by Daniel, leakage-reviewed by Nick** (17 Dec: "the page itself is clean"; one leak through the literature tool, fixed in #35). It still needs the team decisions below, and check 7 (David's how-to-work notes), before any B1 try or agent run uses it.
+Status: **final**, with the team decisions of 17 Dec (CLAUDE.md, "Team decisions"). Leakage-reviewed by Nick (checks 1–6 pass; one leak through the literature tool fixed in #35). Check 7 waits for David's how-to-work notes. One point is still open, marked ⟦STILL OPEN⟧: extra seeds for the best configuration.
 
 ## What the briefing contains, and where each fact comes from
 
@@ -15,20 +15,18 @@ Status: **draft by Daniel, leakage-reviewed by Nick** (17 Dec: "the page itself 
 | 5 B0 | config and validation results, seed noise | T4, `results/split_v2/` (R5) |
 | 6 Logging | hypothesis, sources, result, decision, effort | R10, R14, R15 |
 
-## Open team decisions (marked ⟦TEAM DECISION⟧ in the briefing)
+## Team decisions in the briefing (17 Dec)
 
-Nick's proposals are written into the briefing, marked as proposals. Once the team agrees, replace each marker by the plain rule.
-
-| # | Decision | Proposed |
+| # | Decision | Decided |
 |---|---|---|
-| 1 | **What may change:** the settings menu, or free code? The proposal says the architecture "is not restricted"; a menu is a stated limitation | Nick: the menu |
-| 2 | **Budget:** tries per track, minutes per try (B0 used 8 min of training) | open (earlier ideas: 6 tries; David: at least 2) |
-| 3 | **Failed runs:** does a crash or a run over 15 min count as a try? | Nick: yes |
-| 4 | **Keep rule** | Nick: the rule in `config.py` (+0.005 martensite IoU, fraction error at most 0.5 pp worse). Seed noise is ±0.002, so it sits above chance |
-| 5 | **Literature:** 4 calls per try for every track, and B1 only through the shared tool? (R9) | Nick: yes |
-| 6 | **AI use in B1:** none for design decisions? (R6 "without a research agent") | Nick: none |
-| 7 | **After the last try:** 2 more seeds of the best config, then one test scoring by the team | Nick: yes |
-| 8 | **B1 at all**, and how much (organiser question 3) | open |
+| 1 | What may change | only the settings menu; no code changes (limitation: the proposal says the architecture "is not restricted") |
+| 2 | Budget | 4 tries per track, 8 min of training each |
+| 3 | Failed runs | a crash or a run over 15 min counts as a try |
+| 4 | Keep rule | `keep_change()` in `config.py`: +0.005 martensite IoU, fraction error at most 0.5 pp worse |
+| 5 | Literature | only Nick's tool, at most 4 calls per try, same for every track |
+| 6 | B1 | **not done** (no time); a limitation in the summary, since R6 asks for it |
+| 7 | After the last try | one test scoring by the team. **Still open:** 2 extra seeds first? |
+| 8 | Which LLMs for B2 / B3 | **still open** (not in the briefing: the agent doesn't need to know) |
 
 ## Leakage review checklist (Nick, 17 Dec: checks 1–6 pass; 7 waits for David)
 
@@ -44,6 +42,6 @@ The test from [framing-1.21.md](../framing-1.21.md), Q4: would this page work un
 
 ## What is not in the briefing, on purpose
 
-- Our own results beyond B0: none exist yet, and B1 results must not reach the agents, nor the agents' results reach B1.
+- Our own results beyond B0, and one agent track's results: B2's history must not reach B3, nor B3's reach B2.
 - The overlap audit details (which fields overlap): only the rule that overlapping fields share a split.
 - Team-internal notes, decisions in progress, this README.
