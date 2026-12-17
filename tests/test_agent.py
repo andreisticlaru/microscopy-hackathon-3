@@ -276,3 +276,5 @@ def test_revise_round_gets_previous_card_and_research(tmp_path, summary, monkeyp
     prompts = [e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "main"]
     assert "Your previous card" not in prompts[0]
     assert "Your previous card" in prompts[1] and "Question: lr?" in prompts[1]
+    # only the quote about the changed setting carries the card's metric (its outcome gets scored)
+    assert "metric" in seen[0][0] and "metric" not in seen[0][1]

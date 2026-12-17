@@ -204,7 +204,9 @@ class AgentLoop:
             if card.evidence and self.lit is None:
                 problems.append("literature is off in this run: leave evidence empty and use own_reasoning")
             elif self.lit is not None:
-                items = [e.model_dump() | {"metric": card.metric, "direction": card.direction} for e in card.evidence]
+                # an outcome is scored only for quotes about a setting this try changes, not for counter-evidence
+                items = [e.model_dump() | ({"metric": card.metric, "direction": card.direction}
+                                           if e.supports.strip() in change else {}) for e in card.evidence]
                 ev = self.lit.check_evidence(items or ["own reasoning"])
                 problems += ev.problems
                 holder["citations"] = ev.citations
