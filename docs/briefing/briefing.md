@@ -50,9 +50,9 @@ One try = one training run with a configuration, about 8 minutes of training on 
       --hypothesis "<what you expect, and why>" --idea "<short name>" \
       --source "<paper id, or 'own reasoning'>" --human-minutes <n>
   ```
-- **Agents (B2, B3):** the same run through their `train` tool.
+- **Agents (B2, B3):** the same run, started for them once the critic approves their hypothesis card.
 
-**What you may change:** ⟦TEAM DECISION: either the settings menu below, or anything, including new code. *Proposed (Nick): the menu.*⟧
+**What you may change:** only the settings menu below. No code changes.
 
 | Setting | Options |
 |---|---|
@@ -65,9 +65,9 @@ One try = one training run with a configuration, about 8 minutes of training on 
 | `lr` | 0.0001, 0.0003, 0.001 |
 | `postprocess` | none, closing |
 
-**Fixed for every track:** the split, the scoring, the GPU, and ⟦TEAM DECISION: budget per try and number of tries per track⟧.
+**Fixed for every track:** the split, the scoring, the GPU, and the budget: 8 minutes of training per try, 4 tries per track.
 
-**Failed runs:** ⟦TEAM DECISION. *Proposed (Nick): a run that crashes or runs longer than 15 minutes still counts as a try.*⟧
+**Failed runs:** a run that crashes or runs longer than 15 minutes still counts as a try.
 
 **Literature:** search and read papers with the shared literature tool. Same sources for every track.
 - **Agents:** the `search_papers` and `read_paper` tools.
@@ -77,9 +77,9 @@ One try = one training run with a configuration, about 8 minutes of training on 
   python -m mh3.literature read <paper id> --question "<question>" --track B1 --try <n>
   ```
 
-⟦TEAM DECISION. *Proposed (Nick): 4 literature calls per try for every track, B1 included, and no other sources for B1.*⟧
+At most 4 literature calls per try, the same for every track, and no other sources.
 
-**AI use in B1:** ⟦TEAM DECISION. *Proposed (Nick): the researcher uses no AI for design decisions (what to try, what to read, how to interpret a result), only for running commands.*⟧
+**AI use in B1:** not applicable, the team runs no B1 track.
 
 ## 5. The baseline B0
 
@@ -98,7 +98,7 @@ One try = one training run with a configuration, about 8 minutes of training on 
 
 Rerunning B0 with another seed moves martensite IoU by about ±0.002 (2 × std). Smaller differences between two tries cannot be told apart from chance. Per-field scores are in each run's `scores_val.json` (`results/split_v2/runs/`).
 
-⟦TEAM DECISION: a shared rule for when a change counts as an improvement, or none. *Proposed (Nick), the rule already in `src/mh3/config.py`:* a try is kept if martensite IoU rises by at least 0.005 and the martensite fraction error (`frac_mae_pp`) gets no more than 0.5 pp worse. The first try of a track is compared with the B0 mean, later tries with the best kept one.⟧
+**When a change counts as an improvement** (the rule in `src/mh3/config.py`): a try is kept if martensite IoU rises by at least 0.005 and the martensite fraction error (`frac_mae_pp`) gets no more than 0.5 pp worse. The first try of a track is compared with the B0 mean, later tries with the best kept one.
 
 ## 6. What to record for every try
 

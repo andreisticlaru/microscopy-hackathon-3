@@ -178,6 +178,9 @@ def train(run_dir):
                 done = True
                 break
         epoch += 1
+        # one line per epoch in train.log, so the agent GUI can show training live
+        print(f"epoch {epoch} steps {steps} loss {sum(losses[-50:]) / max(1, len(losses[-50:])):.4f} "
+              f"t {time.perf_counter() - t_train:.0f}/{budget:.0f}s", flush=True)
         if max_epochs and epoch >= max_epochs:
             done = True
     if cuda:

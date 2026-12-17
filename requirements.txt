@@ -8,6 +8,8 @@
 #   pip install -r requirements.txt
 
 anthropic==2.21.0
+langchain==1.7.0            # agent harness for B2/B3 (T5): create_agent + middleware
+langchain-anthropic==1.9.1
 segmentation-models-pytorch==0.6.0
 albumentations==2.0.8
 numpy>=1.26  # not pinned: the hub ships 1.26.4, upgrading it can break preinstalled packages
