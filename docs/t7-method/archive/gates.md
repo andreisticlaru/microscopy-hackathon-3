@@ -30,7 +30,7 @@ One row per try in `results/logbook/<track>.jsonl`, the format `scripts/run_expe
 | Id | Gate | Check |
 |---|---|---|
 | G1 | At most 4 tries | rows of the track (seed reruns excluded) ≤ 4; `try` runs 1, 2, ... without gaps |
-| G2 | Failed runs counted | every row with `status` `failed` is still a try, with `decision` `revert` and a `lesson` |
+| G2 | Failed runs counted | every row with `status` `failed` is still a try, with `decision` `failed` and the error in `decision_reason` |
 | G3 | Menu only | every `change` key is in `SEARCH_SPACE`; `validate_config(config)` passes; `config` = reference config + `change` |
 | G4 | No repeat | no `config` appears twice in the track, or equals the B0 config |
 | G5 | Card complete | `card` has all 7 fields, non-empty; `prediction` has all 3 metrics; `refuted_if` parses |
