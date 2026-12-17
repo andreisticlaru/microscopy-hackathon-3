@@ -14,3 +14,10 @@ __pycache__/
 
 # raw event recording, not ours to publish
 *.mp4
+
+# data and run outputs (plan 3.1): big files stay out of git
+data/raw/
+data/processed/
+results/runs/*/weights.pt
+results/runs/*/pred_val/
+results/runs/*/error_maps_val/
