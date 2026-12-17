@@ -54,6 +54,32 @@ python scripts/summarize_track.py --track B0                             # mean 
 pytest -q                                                                # tests, CPU only
 ```
 
+## Trained weights and demo (T13)
+
+**Try it:** open [`notebooks/demo.ipynb`](notebooks/demo.ipynb) on Colab, Kaggle, the hub or a laptop, and run all cells. It downloads the trained weights from this repo's GitHub Releases, segments three sample validation fields (`data/sample/`) and shows the prediction, the ground truth, an error map and the martensite fraction.
+
+**From the command line,** with any model folder (`weights.pt` + `config.json`):
+
+```bash
+python scripts/predict.py --model <model_dir> --out predictions/ image1.png image2.png
+```
+
+This writes a label map, a coloured phase map and `fractions.csv` (martensite and ferrite area fraction per image).
+
+**Publishing weights** (R16). On the hub, pack a run folder into a bundle with a model card and checksums:
+
+```bash
+python scripts/package_weights.py --run ~/results-split-v2/runs/<run_id> --name <bundle-name>
+```
+
+Download `<bundle-name>.zip`, then attach it to a release:
+
+```bash
+gh release create <bundle-name> <bundle-name>.zip --target dev --title "<title>" --notes-file <bundle-name>/MODEL.md
+```
+
+The notebook loads the release named in its `RELEASE` variable.
+
 ## Still unknown (check Slack)
 
 - How and where to submit. The page says only that the procedure "will be updated soon".
