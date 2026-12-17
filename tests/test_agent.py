@@ -251,3 +251,28 @@ def test_v2_free_agent_respects_run_budget(tmp_path, summary):
     assert len(rows) == 2 and len(runner.seen) == 2  # the third run was refused by code
     assert rows[0]["rejected_cards"] and rows[0]["decision"] == "keep" and rows[0]["loop"] == "v2"
     assert rows[1]["config"]["lr"] == pytest.approx(0.0001) and loop.finished == "budget spent"
+
+
+def test_revise_round_gets_previous_card_and_research(tmp_path, summary, monkeypatch):
+    import mh3.literature
+    from mh3.agent.trace import Tracer
+    monkeypatch.setattr(mh3.literature, "langchain_tools", lambda lit: [])
+    seen = []
+
+    class Lit(FakeLit):
+        def check_evidence(self, items):
+            seen.append(items)
+            return super().check_evidence(items)
+
+    ev = {**card(), "own_reasoning": None, "evidence": [
+        {"passage": "P1", "quote": "q", "supports": "lr", "expect": "for"},
+        {"passage": "P1", "quote": "q", "supports": "crop", "expect": "against the other option"}]}
+    revise = [call("submit_review", {"verdict": "revise", "issues": ["stretched"]})]
+    main = [[call("ask_researcher", {"question": "lr?"}, 0), call("submit_card", ev, 1)], [call("submit_card", ev, 0)]]
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    loop = make(tmp_path, summary, script({"main": main, "researcher": [[]], "critic": [revise, go()],
+                                          "analyst": [analysis()]}), fake_runner(0.82), lit=Lit(), tracer=tracer)
+    loop.run_track()
+    prompts = [e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "main"]
+    assert "Your previous card" not in prompts[0]
+    assert "Your previous card" in prompts[1] and "Question: lr?" in prompts[1]
