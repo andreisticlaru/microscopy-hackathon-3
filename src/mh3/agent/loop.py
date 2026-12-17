@@ -169,7 +169,7 @@ class AgentLoop:
         return StructuredTool.from_function(submit, name=name, description=description, args_schema=schema,
                                             handle_tool_error=True, handle_validation_error=True)
 
-    def _researcher_tool(self):
+    def _researcher_tool(self, replies):
         from langchain_core.tools import tool
         from mh3.literature import langchain_tools
 
@@ -179,14 +179,16 @@ class AgentLoop:
             literature calls per try in total) and returns passage ids with verbatim quotes."""
             lit_tools = [(t, 0) for t in langchain_tools(self.lit)]
             left = self.lit.calls_left()
-            return self._agent("researcher", lit_tools,
-                               f"Question: {question}\nLiterature calls left this try: {left}.") or "No answer."
+            answer = self._agent("researcher", lit_tools,
+                                 f"Question: {question}\nLiterature calls left this try: {left}.") or "No answer."
+            replies.append(f"Question: {question}\nReply: {answer}")
+            return answer
         return ask_researcher
 
     # ------------------------------------------------------------------ the steps of one try
 
-    def _propose(self, state, best_cfg, rows, feedback):
-        holder = {}
+    def _propose(self, state, best_cfg, rows, feedback, previous=""):
+        holder = {"research": []}
         tried_cfgs = [r.get("config") for r in rows if r.get("config")]
 
         def check(card):
@@ -202,7 +204,9 @@ class AgentLoop:
             if card.evidence and self.lit is None:
                 problems.append("literature is off in this run: leave evidence empty and use own_reasoning")
             elif self.lit is not None:
-                items = [e.model_dump() | {"metric": card.metric, "direction": card.direction} for e in card.evidence]
+                # an outcome is scored only for quotes about a setting this try changes, not for counter-evidence
+                items = [e.model_dump() | ({"metric": card.metric, "direction": card.direction}
+                                           if e.supports.strip() in change else {}) for e in card.evidence]
                 ev = self.lit.check_evidence(items or ["own reasoning"])
                 problems += ev.problems
                 holder["citations"] = ev.citations
@@ -214,8 +218,8 @@ class AgentLoop:
                                     "Submit the hypothesis card for this try. Code checks it before any run."),
                   PROPOSAL_ATTEMPTS)]
         if self.lit is not None:
-            tools.append((self._researcher_tool(), RESEARCHER_CALLS))
-        text = state + ("\n\nFeedback on your previous card:\n- " + "\n- ".join(feedback) if feedback else "")
+            tools.append((self._researcher_tool(holder["research"]), RESEARCHER_CALLS))
+        text = state + previous + ("\n\nFeedback on your previous card:\n- " + "\n- ".join(feedback) if feedback else "")
         self._agent("main", tools,
                     text + "\n\nPlan the next try and submit it with submit_card.")
         (self.router.succeeded if "obj" in holder else self.router.failed)("main")
@@ -269,10 +273,12 @@ class AgentLoop:
         state = state_text(self.track, rows, best_cfg, ref_short, self.noise, self.tries - t + 1, analysis)
         self.emit("try_start", track=self.track, attempt=t, config=best_cfg, reference=ref_short, noise=self.noise)
 
-        held, feedback, critique, critiques = {}, None, None, []
+        held, feedback, previous, critique, critiques, research, rejected = {}, None, "", None, [], [], []
         for rnd in range(CRITIC_ROUNDS + 1):
             self.emit("step", step="propose", round=rnd)
-            held = self._propose(state, best_cfg, rows, feedback)
+            held = self._propose(state, best_cfg, rows, feedback, previous)
+            research += held["research"]
+            rejected += held.get("rejected", [])  # every round, not only the last one
             card = held.get("obj")
             if card is None:
                 break
@@ -284,10 +290,14 @@ class AgentLoop:
             if not critique or critique.verdict == "go" or rnd == CRITIC_ROUNDS:
                 break
             feedback = ["A reviewer asked for a revision:"] + critique.issues
+            # the revise round is a fresh conversation: without its card and the researcher's quotes the
+            # agent can only drop its evidence, not repair it
+            previous = "\n\nYour previous card:\n" + card.model_dump_json(indent=1) + "".join(
+                "\n\nWhat the researcher returned for it (these passages can still be cited):\n" + r for r in research)
 
         row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track, "try": t, "seed": 0,
                "actor": f"agent-{self.track}", "human_minutes": 0, "critique": critiques,
-               "rejected_cards": held.get("rejected", [])}
+               "rejected_cards": rejected}
         card = held.get("obj")
         if card is None:  # decision D7: counts as a try, like a crash
             row.update(status="failed", decision="failed", run_id=None, val=None, gpu_seconds=0.0, change={},
@@ -326,7 +336,7 @@ class AgentLoop:
                 numbers = {"decision": row["decision"], "decision_reason": row["decision_reason"],
                            "prediction_verdict": row["verdict"], **error_pattern(res.val, ref_val, self.noise)}
                 if self.lit is not None:
-                    row["outcomes"] = self.lit.record_outcome(t, ref_val, val)
+                    row["outcomes"] = self.lit.record_outcome(t, ref_val, val, held.get("citations", []))
             self.emit("verdict", decision=row["decision"], reason=row["decision_reason"], verdict=row["verdict"])
             self.emit("step", step="analyse")
             row["analysis"] = self._analyse(state, card, numbers)

@@ -342,6 +342,12 @@ class Evidence(Base):
         s = self.lit.summary()
         self.assertEqual((s["quotes_accepted"], s["expectations_true"]), (1, 1))
 
+    def test_outcome_skips_quotes_of_a_superseded_card(self):
+        self.lit.check_evidence([self.item(metric="iou", direction="up")])   # card the critic sent back
+        final = self.lit.check_evidence(["own reasoning"])                   # the revised card that was run
+        self.assertEqual(self.lit.record_outcome(1, {"iou": 0.80}, {"iou": 0.83}, final.citations), [])
+        self.assertEqual(self.lit.summary()["expectations_true"], 0)
+
     def test_served_passages_survive_a_new_session(self):   # the B1 terminal runs one process per command
         lit2 = self.session()
         self.assertTrue(lit2.check_evidence([self.item()]).ok)

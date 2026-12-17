@@ -14,6 +14,7 @@ import argparse
 import os
 import random
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
@@ -57,8 +58,12 @@ def main():
         calls_per_try=a.lit_calls,
         # a dry run keeps its literature records in its own folder, not in the real results
         **({"results_dir": Path(a.results_dir) / "literature"} if a.results_dir else {})))
+    from mh3.agent.trace import Tracer
+    # prompts, tool results and every role's answers, next to the logbook (same file layout as the GUI)
+    tracer = Tracer(os.path.join(a.results_dir or os.environ.get("MH3_RESULTS", "results"), "agent_traces",
+                                 f"{a.track}-{time.strftime('%Y%m%d-%H%M%S')}.txt"))
     loop = (AgentLoopV2 if a.loop == "v2" else AgentLoop)(a.track, lit=lit, runner=fake_runner if a.fake_run else None, tries=a.tries,
-                     b2_model=a.b2_model, results_dir=a.results_dir, skills_dir=a.skills_dir,
+                     b2_model=a.b2_model, results_dir=a.results_dir, skills_dir=a.skills_dir, tracer=tracer,
                      **({"cooldown_s": a.cooldown, "max_gpu_c": a.max_gpu_c} if a.loop == "v2" else {}))
     best = loop.run_track()
     print("best kept:", best["change"] if best else "none (nothing beat the reference)")

@@ -239,12 +239,15 @@ class LiteratureSession:
             self._log_evidence({"item": i, "status": "accepted", "try": tn, **cite})
         return EvidenceResult(not problems, problems, citations, warnings)
 
-    def record_outcome(self, try_number: int, before: dict, after: dict) -> list[dict]:
-        """After a try: did the expectations of its accepted quotes come true? Uses metric and direction."""
+    def record_outcome(self, try_number: int, before: dict, after: dict,
+                       citations: list[dict] | None = None) -> list[dict]:
+        """After a try: did the expectations of its accepted quotes come true? Uses metric and direction.
+        Pass the citations of the card that was run: the evidence file also holds the accepted quotes of
+        cards that were rejected or revised in the same try, and those were never tested."""
         out = []
-        for row in self._rows(self.evidence_path):
-            if row.get("status") != "accepted" or row.get("try") != try_number:
-                continue
+        rows = citations if citations is not None else [
+            r for r in self._rows(self.evidence_path) if r.get("status") == "accepted" and r.get("try") == try_number]
+        for row in rows:
             m, d = row.get("metric"), (row.get("direction") or "").lower()
             if not m or d not in ("up", "down") or m not in before or m not in after:
                 continue

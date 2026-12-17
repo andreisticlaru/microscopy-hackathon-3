@@ -179,8 +179,9 @@ class FakeLit:
         cites = [{"passage": i["passage"]} for i in items if isinstance(i, dict) and i["passage"] == "P1"]
         return EvidenceResult(not bad, bad, cites, [])
 
-    def record_outcome(self, t, before, after):
+    def record_outcome(self, t, before, after, citations=None):
         self.outcomes.append(t)
+        self.scored = citations
         return []
 
     def try_summary(self, t):
@@ -199,6 +200,7 @@ def test_literature_evidence_checked(tmp_path, summary, monkeypatch):
     row = loop.run_track()
     assert row["rejected_cards"] == [["P9: not read"]] and row["sources"] == ["P1"]
     assert lit.tries == [1] and lit.outcomes == [1] and row["literature"] == {"try": 1}
+    assert lit.scored == [{"passage": "P1"}]  # only the card that was run, not the rejected P9 card
     assert "researcher" in [c["role"] for c in row["model_choices"]]
 
 
@@ -251,3 +253,41 @@ def test_v2_free_agent_respects_run_budget(tmp_path, summary):
     assert len(rows) == 2 and len(runner.seen) == 2  # the third run was refused by code
     assert rows[0]["rejected_cards"] and rows[0]["decision"] == "keep" and rows[0]["loop"] == "v2"
     assert rows[1]["config"]["lr"] == pytest.approx(0.0001) and loop.finished == "budget spent"
+
+
+def test_revise_round_gets_previous_card_and_research(tmp_path, summary, monkeypatch):
+    import mh3.literature
+    from mh3.agent.trace import Tracer
+    monkeypatch.setattr(mh3.literature, "langchain_tools", lambda lit: [])
+    seen = []
+
+    class Lit(FakeLit):
+        def check_evidence(self, items):
+            seen.append(items)
+            return super().check_evidence(items)
+
+    ev = {**card(), "own_reasoning": None, "evidence": [
+        {"passage": "P1", "quote": "q", "supports": "lr", "expect": "for"},
+        {"passage": "P1", "quote": "q", "supports": "crop", "expect": "against the other option"}]}
+    revise = [call("submit_review", {"verdict": "revise", "issues": ["stretched"]})]
+    main = [[call("ask_researcher", {"question": "lr?"}, 0), call("submit_card", ev, 1)], [call("submit_card", ev, 0)]]
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    loop = make(tmp_path, summary, script({"main": main, "researcher": [[]], "critic": [revise, go()],
+                                          "analyst": [analysis()]}), fake_runner(0.82), lit=Lit(), tracer=tracer)
+    loop.run_track()
+    prompts = [e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "main"]
+    assert "Your previous card" not in prompts[0]
+    assert "Your previous card" in prompts[1] and "Question: lr?" in prompts[1]
+    # only the quote about the changed setting carries the card's metric (its outcome gets scored)
+    assert "metric" in seen[0][0] and "metric" not in seen[0][1]
+
+
+def test_rejected_cards_kept_from_every_propose_round(tmp_path, summary):
+    revise = [call("submit_review", {"verdict": "revise", "issues": ["no control"]})]
+    main = [[call("submit_card", card(lr="7"), 0), call("submit_card", card(), 1)],
+            [call("submit_card", card(lr="9"), 0), call("submit_card", card(lr="0.0001"), 1)]]
+    loop = make(tmp_path, summary, script({"main": main, "critic": [revise, go()], "analyst": [analysis()]}),
+                fake_runner(0.79))
+    loop.run_track()
+    rejected = loop_rows(tmp_path)[0]["rejected_cards"]
+    assert len(rejected) == 2 and "7" in rejected[0][0] and "9" in rejected[1][0]
