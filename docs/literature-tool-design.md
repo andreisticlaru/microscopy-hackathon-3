@@ -191,7 +191,7 @@ row["literature"] = lit.try_summary()          # into the logbook row
 
 | To change | Edit |
 |---|---|
-| Limits, number of passages, word budget, ranking bonuses, sources on or off | `settings.py` (or pass your own `Settings(...)`) |
+| Limits, number of passages, word budget, ranking bonuses, keyword list (`keyword_mode`), sources on or off | `settings.py` (or pass your own `Settings(...)`) |
 | What the model reads about the tools | `TOOLS` in `session.py` (the leakage test checks for topic words) |
 | How a paper is cut and ranked | `passages.py` |
 | A new source | one function in `sources.py`, one route in `LiteratureSession._full_text` |
@@ -220,7 +220,7 @@ Measured live on 17 Dec 2026: one search 3 to 4 s and 20 credits, one full-text 
 3. Live: one search and one read against OpenAlex with a key.
 4. Real model: one agent try with the Claude model the team picks. This is T6's "done when" from the plan.
 
-Status 17 Dec: 1 to 3 done (42 offline tests pass, including a scripted LangChain loop and the Anthropic adapter. Live search, read, arXiv PDF and budget checked). 4 waits for T5 and a model key.
+Status 17 Dec: 1 to 3 done (43 offline tests pass, including a scripted LangChain loop and the Anthropic adapter. Live search, read, arXiv PDF and budget checked). 4 waits for T5 and a model key.
 
 ### 7.1 Review and measured changes (17 Dec)
 
@@ -236,6 +236,17 @@ A Fable review on 15 real questions found the weak spots. Every change was then 
 | Search: directly useful cards | 11 of 50 | 14 of 50 |
 
 Passages per read: 5 gave 11 of 15, 8 gave 12, 12 gave 12 with 300 more words, so 8 was chosen. Search got better on 6 queries, the same on 1 and worse on 3. The worst is "phase fraction" (8 useful cards before, 5 after), where full-text matching brings in papers from other fields. One search still costs 20 credits.
+
+To win that query back, these were tried on the same 10 queries and graded with the same blind judge's grades (sum of grades, 0 to 2 per card; a card the judge never saw counts 0):
+
+| Keyword list (`keyword_mode`) | Useful | Directly useful | Grade sum |
+|---|---|---|---|
+| `search`, full text (kept) | 44 | 14 | 58 or more |
+| `both` lists, 10 more credits | 39 | 13 | 52 |
+| `fallback`, full text only when title and abstract find fewer than 5 | 36 | 13 | 49 |
+| `title_abstract` only | 32 | 7 | 39 |
+
+A grid of 42 ranking settings (`card_weights`, `arxiv_weight`, `readable_bonus`) found none above 58 and none that lifts "phase fraction" above 5, so the settings above stay. That query is a pool problem, not a ranking problem. Checked live: the shorter query "phase fraction steel micrograph" brings steel micrograph papers back, including two the judge had graded useful (grades 2 and 1). A vaguer one, "phase fraction dual phase steel", brings papers on mechanical properties instead. So a second, sharper search by the agent fixes it. The other modes stay in the code as an option.
 
 ## 8. Build order
 
