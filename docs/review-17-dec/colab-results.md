@@ -23,7 +23,16 @@ Martensite IoU per seed: 0.7949, 0.8067, 0.7996. Mean 0.800 (hub V100: 0.803).
 
 5 of 8 tries cite at least one verified passage. Several cited passages speak against the agent's own change.
 
-A second B2 run (own results folder and literature cache): try 1 keep (+0.0159 against the stored B0 mean), try 2 revert (+0.0017), try 3 keep (+0.0083), try 4 revert (−0.0206), 2.33 USD. Its last kept change was again `lr: 0.001`. Its changes per try and citations were not read.
+A second B2 run (own results folder and literature cache, 2.33 USD):
+
+| Try | Change | Martensite IoU | Decision | Quotes cited | LLM cost (USD) |
+|---|---|---|---|---|---|
+| 1 | augment: flips+brightness+scale | 0.8192 | keep | 0 | 0.61 |
+| 2 | arch: unetplusplus | 0.8209 | revert (gain 0.0017 < 0.005) | 1 | 0.64 |
+| 3 | lr: 0.001 | 0.8275 | keep | 0 | 0.62 |
+| 4 | loss: focal+dice | 0.8069 | revert | 0 | 0.46 |
+
+It kept the same two changes as the first B2 run and ended at 0.8275 (first run: 0.8233). It cited a passage in only 1 of 4 tries. Over all three agent runs, 6 of 12 tries cite a verified passage.
 
 ## Results table from `scripts/final_test.py --dry-val` and `scripts/make_results.py --dry-val` (pull request 49)
 
@@ -61,4 +70,4 @@ Final configuration per track, chosen on validation only:
 - One seed per try. The baseline moves by about ±0.006 between seeds here, so gains below that can be chance.
 - The keep rule compared try 1 with the stored hub B0 mean (0.803), not with the Colab B0.
 - Quotes are checked for exact wording, not for relevance to steel.
-- The numbers were copied from the notebook output. The logbooks and run folders are not in this repository.
+- The files are in `results/colab_l4/` (B0, B2, B3, results table, figures) and `results/colab_l4_b2_run2/`. Left out: model weights, prediction and error-map images, the paper cache and the agent traces.

@@ -6,7 +6,7 @@ We tested the agent before trusting its results. This page lists what the tests 
 
 ## The short version
 
-The agent read papers but almost never cited them: 0 of 4 tries in the first test runs. The cause was in our code and in our instructions, not in the AI model. After the fix, 5 of 8 real tries cite a verified passage, and several of those passages argue against the agent's own idea.
+The agent read papers but almost never cited them: 0 of 4 tries in the first test runs. The cause was in our code and in our instructions, not in the AI model. After the fix, 6 of 12 real tries cite a verified passage (5 of 8 in the first B2 and B3 runs, 1 of 4 in a second B2 run), and several of those passages argue against the agent's own idea.
 
 ## Fixed
 
@@ -40,7 +40,7 @@ The agent read papers but almost never cited them: 0 of 4 tries in the first tes
 | | Before the fix | After the fix |
 |---|---|---|
 | Dry runs, tries with a verified citation | 0 of 4 (B2 and B3) | 2 to 3 of 4 |
-| Real runs on Colab, tries with a citation | not run | B2: 3 of 4. B3: 2 of 4 |
+| Real runs on Colab, tries with a citation | not run | B2: 3 of 4. B3: 2 of 4. Second B2 run: 1 of 4 |
 | Martensite IoU, baseline 0.800 | | B2: 0.823. B3: 0.815 |
 | API cost per track | | B2: 1.75 USD. B3: 1.37 USD |
 
