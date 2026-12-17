@@ -30,7 +30,16 @@ Shared reference for our team of 4 (Group 6). Source: https://kaliningroup.githu
 
 ## Setup and running experiments (challenge 1.21)
 
-Install PyTorch **first and separately**. The V100 on the TU Wien hub needs the cu126 build (super plan, section 1):
+**On the TU Wien hub, one command** sets up everything (PyTorch for the V100, the packages, the data, a 1-epoch GPU smoke test). It's safe to rerun:
+
+```bash
+git clone https://github.com/andreisticlaru/microscopy-hackathon-3 && cd microscopy-hackathon-3
+bash scripts/setup_hub.sh
+```
+
+It ends with the `export` line to paste into every new terminal.
+
+**By hand, or on a laptop:** install PyTorch **first and separately**. The V100 on the hub needs the cu126 build:
 
 ```bash
 pip install --user torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
@@ -42,12 +51,12 @@ python -c "import torch, torchvision; print(torch.__version__, torchvision.__ver
 
 The hub already has its own torchvision, built for CUDA 13.2. A plain `pip install torch torchvision` keeps it, and every run then fails with "PyTorch and torchvision were compiled with different CUDA major versions". Install the matching torchvision explicitly, as above.
 
-On a laptop without a GPU, use `--index-url https://download.pytorch.org/whl/cpu` for torch instead.
+On a laptop without a GPU, use `--index-url https://download.pytorch.org/whl/cpu` for torch instead. For the data, see [`scripts/standin_data/README.md`](scripts/standin_data/README.md).
 
-Point the code at the data (layout in super plan 3.2), then run one try per command, from the repo root:
+Point the code at the data (layout: `src/mh3/data.py`), then run one try per command, from the repo root:
 
 ```bash
-export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v2.json
+export MH3_DATA=~/mh3data MH3_SPLIT=$PWD/data/splits/split_v2.json
 python scripts/run_experiment.py --track smoke --max-epochs 1 --no-log   # 1-minute check
 python scripts/run_experiment.py --track B0 --seed 0                     # one B0 run, ~10 min
 python scripts/summarize_track.py --track B0                             # mean and std over seeds
