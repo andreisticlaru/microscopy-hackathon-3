@@ -82,7 +82,9 @@ def main():
     print(f"status {result.status}, run {result.run_id}, "
           f"GPU {result.gpu_seconds:.0f} s, wall {result.wall_seconds:.0f} s")
 
-    val = {k: result.val[k] for k in SCORE_KEYS} if result.val else None
+    # Log every score the scoring module returns (T2 adds ferrite, boundary and region
+    # scores); per-image values stay in the run's scores_val.json.
+    val = {k: v for k, v in result.val.items() if k != "per_image"} if result.val else None
     if result.status != "ok":
         decision, reason = "failed", (result.error or "")[-600:]
         print(reason)
@@ -98,7 +100,8 @@ def main():
             if ref is None and ref_val is not None:
                 reason += " (vs B0 mean over seeds)"
             decision = "keep" if keep else "revert"
-        print(f"D4 decision: {decision} ({reason})")
+        print("  (all scores: scores_val.json in the run folder)")
+        print(f"keep rule: {decision} ({reason})")
 
     if args.no_log:
         return
@@ -122,7 +125,7 @@ def main():
         "decision": decision,
         "decision_reason": reason,
     })
-    print(f"logbook: results/logbook/{args.track}.jsonl")
+    print("logbook:", os.path.join(os.environ.get("MH3_RESULTS", "results"), "logbook", f"{args.track}.jsonl"))
 
 
 if __name__ == "__main__":

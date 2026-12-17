@@ -47,12 +47,38 @@ On a laptop without a GPU, use `--index-url https://download.pytorch.org/whl/cpu
 Point the code at the data (layout in super plan 3.2), then run one try per command, from the repo root:
 
 ```bash
-export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v1.json
+export MH3_DATA=~/mh3data MH3_SPLIT=~/mh3data/splits/split_v2.json
 python scripts/run_experiment.py --track smoke --max-epochs 1 --no-log   # 1-minute check
 python scripts/run_experiment.py --track B0 --seed 0                     # one B0 run, ~10 min
 python scripts/summarize_track.py --track B0                             # mean and std over seeds
 pytest -q                                                                # tests, CPU only
 ```
+
+## Trained weights and demo (T13)
+
+**Try it:** open [`notebooks/demo.ipynb`](notebooks/demo.ipynb) on Colab, Kaggle, the hub or a laptop, and run all cells. It downloads the trained weights from this repo's GitHub Releases, segments three sample validation fields (`data/sample/`) and shows the prediction, the ground truth, an error map and the martensite fraction.
+
+**From the command line,** with any model folder (`weights.pt` + `config.json`):
+
+```bash
+python scripts/predict.py --model <model_dir> --out predictions/ image1.png image2.png
+```
+
+This writes a label map, a coloured phase map and `fractions.csv` (martensite and ferrite area fraction per image).
+
+**Publishing weights** (R16). On the hub, pack a run folder into a bundle with a model card and checksums:
+
+```bash
+python scripts/package_weights.py --run ~/results-split-v2/runs/<run_id> --name <bundle-name>
+```
+
+Download `<bundle-name>.zip`, then attach it to a release:
+
+```bash
+gh release create <bundle-name> <bundle-name>.zip --target dev --title "<title>" --notes-file <bundle-name>/MODEL.md
+```
+
+The notebook loads the release named in its `RELEASE` variable.
 
 ## Still unknown (check Slack)
 

@@ -4,8 +4,18 @@
   "miou": 0.8606892495109086,
   "precision_martensite": 0.8928632753809831,
   "recall_martensite": 0.8903889772933259,
+  "precision_ferrite": 0.9561379231338322,
+  "recall_ferrite": 0.9571993850868282,
   "frac_err_pp": -0.08165957135395807,
   "frac_mae_pp": 1.4911005010430398,
+  "frac_err_pp_ferrite": 0.08165957135395807,
+  "frac_mae_pp_ferrite": 1.4911005010430398,
+  "boundary_err_rate": 0.2855767701311452,
+  "interior_err_rate": 0.025643756403324038,
+  "boundary_share_of_errors": 0.6435804807802249,
+  "small_regions": 213,
+  "small_regions_missed": 85,
+  "false_regions": 172,
   "n_images": 20,
   "per_image": [
     {
