@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import passages as P
 from . import sources as S
-from .evidence import is_own_reasoning, match_quote
+from .evidence import background_warning, closest_sentence, cut_negation, is_own_reasoning, match_quote
 from .net import Net, SourceError, keys, scrub
 from .settings import Settings
 
@@ -34,9 +35,9 @@ TOOLS = {
     },
     "read_paper": {
         "description": (
-            "Read one paper, given an id from a search result (openalex:W..., arxiv:..., or a DOI). Returns the 5 "
-            "passages that best answer your question, word for word, each with an id like W123/P12, its section and "
-            "page when known, plus the list of sections. Uses the open full text where it exists, otherwise the "
+            "Read one paper, given an id from a search result (openalex:W..., arxiv:..., or a DOI). Returns the "
+            "passages that best answer your question (up to 8, about 1,000 words), word for word, each with an id "
+            "like W123/P12, its section and page when known, plus the list of sections and tables. Uses the open full text where it exists, otherwise the "
             "abstract, and says which. Each call counts toward the literature calls of this try. Only passages "
             "served by this tool can be cited."),
         "params": {
@@ -58,6 +59,7 @@ class EvidenceResult:
     ok: bool
     problems: list[str] = field(default_factory=list)
     citations: list[dict] = field(default_factory=list)   # accepted items with metadata filled in by code
+    warnings: list[str] = field(default_factory=list)     # accepted, but worth a second look (recorded)
 
     def __bool__(self):
         return self.ok
@@ -101,17 +103,19 @@ class LiteratureSession:
         lists, notes, credits = [], [], 0
         if self._openalex_ok(20):
             got, replies, n = S.openalex_search(self.net, args["query"], self.s.semantic_results, self.s.keyword_results)
-            lists += got
+            lists += [(lst, 1.0) for lst in got]
             notes += n
+            if len(got) == 2 and not got[1]:
+                notes.append("the keyword search found nothing; fewer, more specific words match more")
             credits += self._count(replies)
         else:
             notes.append("OpenAlex skipped: daily credit budget almost used up")
         if self.s.use_arxiv:
             try:
-                lists.append(S.arxiv_search(self.net, args["query"], self.s.arxiv_results))
+                lists.append((S.arxiv_search(self.net, args["query"], self.s.arxiv_results), self.s.arxiv_weight))
             except SourceError as e:
                 notes.append(f"arXiv search failed: {e}")
-        if not any(lists):
+        if not any(lst for lst, _ in lists):
             return self._fail("search_papers", args, "; ".join(notes) or "no papers found", t0, credits=credits)
         cards = self._merge(lists, args["query"])[: self.s.cards_per_search]
         for c in cards:
@@ -157,7 +161,7 @@ class LiteratureSession:
             return self._fail("read_paper", args, str(e), t0, credits=credits)
         credits += c
         key = S.paper_key(rec)
-        all_passages = P.build(key, items, self.s)
+        all_passages = P.build(key, items, self.s, sections)
         if not all_passages:
             return self._fail("read_paper", args, "the paper has no readable text, not even an abstract", t0, credits=credits)
         best, note = P.rank(all_passages, args["question"], self.s, args["section"])
@@ -177,10 +181,14 @@ class LiteratureSession:
         if crossref:
             head.append("Crossref: " + (f"WARNING, notices on this paper: {', '.join(crossref['updates'])}"
                                         if crossref["updates"] else "DOI confirmed, no retraction or correction notice"))
-        elif retracted:
-            head.append("WARNING: this paper is marked as retracted.")
+        if rec.get("retracted"):
+            head.append("WARNING: OpenAlex marks this paper as retracted.")
         if P.section_list(sections):
             head.append("Sections: " + "; ".join(P.section_list(sections)[:40]))
+        if self.s.include_tables:
+            tables = [f"{it[0]}: " + " ".join(it[1].split()[:8]) + " [...]" for it in items if it[2] == "table"]
+            if tables:
+                head.append("Tables (read one with section=\"Table 2\" etc.): " + "; ".join(tables[:20]))
         if note:
             head.append("Note: " + note)
         if notes:
@@ -198,7 +206,7 @@ class LiteratureSession:
          "metric": "iou_martensite" (optional), "direction": "up" | "down" (optional)}
         or "own reasoning". An empty list is fine (the proposal cites nothing)."""
         tn = self.try_number if try_number is None else try_number
-        problems, citations = [], []
+        problems, citations, warnings = [], [], []
         for i, item in enumerate(items or [], 1):
             if is_own_reasoning(item):
                 self._log_evidence({"item": i, "status": "own_reasoning", "try": tn})
@@ -213,9 +221,13 @@ class LiteratureSession:
                 continue
             served = self.served[item["passage"].strip()]
             cite = {**_short(item), "paper": served["paper"], "section": served["section"], "page": served["page"]}
+            warn = background_warning(served["section"])
+            if warn:
+                cite["warning"] = warn
+                warnings.append(f"item {i} ({item.get('passage')}): {warn}")
             citations.append(cite)
             self._log_evidence({"item": i, "status": "accepted", "try": tn, **cite})
-        return EvidenceResult(not problems, problems, citations)
+        return EvidenceResult(not problems, problems, citations, warnings)
 
     def record_outcome(self, try_number: int, before: dict, after: dict) -> list[dict]:
         """After a try: did the expectations of its accepted quotes come true? Uses metric and direction."""
@@ -297,14 +309,15 @@ class LiteratureSession:
         return used
 
     def _readable(self, rec) -> bool:
-        return bool(rec.get("has_grobid") and "OPENALEX_API_KEY" in keys()) or bool(rec.get("arxiv") and _has_pypdf())
+        return bool(rec.get("has_grobid") and ("OPENALEX_API_KEY" in keys() or self.s.replay)) or bool(rec.get("arxiv") and _has_pypdf())
 
     def _merge(self, lists, query: str = "") -> list[dict]:
         """Join duplicates (DOI, arXiv id, title), then rank. Relevance first: where the paper stands in each
         source's list (reciprocal rank fusion) and how many query words its title and abstract contain.
         A readable full text is only a small bonus, so it breaks near-ties but never beats relevance."""
         merged, fused, alias = {}, {}, {}
-        for lst in lists:
+        for entry in lists:
+            lst, weight = entry if isinstance(entry, tuple) else (entry, 1.0)
             for rank, rec in enumerate(lst):
                 ks = [k for k in (rec.get("doi") and "doi:" + rec["doi"], rec.get("arxiv") and "arxiv:" + rec["arxiv"],
                                   "t:" + " ".join(P.tokens(rec["title"]))[:120]) if k]
@@ -321,7 +334,7 @@ class LiteratureSession:
                             m[f] = v
                 for k in ks:
                     alias.setdefault(k, main)
-                fused[main] = fused.get(main, 0.0) + 1.0 / (self.s.fusion_k + rank)
+                fused[main] = fused.get(main, 0.0) + weight / (self.s.fusion_k + rank)
         top = max(fused.values() or [1.0])
         q = set(P.tokens(query))
         words = {k: (set(P.tokens(r.get("title") or "")), set(P.tokens(r.get("abstract") or ""))) for k, r in merged.items()}
@@ -417,8 +430,9 @@ class LiteratureSession:
         return meta
 
     def _remember(self, p, rec):
-        if p.pid in self.served:
-            return
+        old = self.served.get(p.pid)
+        if old and old["text"] == p.text:
+            return  # unchanged; a changed text (new parse of the paper) replaces the old one below
         entry = {"pid": p.pid, "text": p.text, "section": p.section, "page": p.page, "try": self.try_number,
                  "paper": {k: rec.get(k) for k in ("id", "doi", "title", "year", "venue")}}
         self.served[p.pid] = entry
@@ -428,7 +442,7 @@ class LiteratureSession:
 
     def _load_served(self):
         for e in self._rows(self._served_path):
-            self.served.setdefault(e["pid"], e)
+            self.served[e["pid"]] = e  # the latest text served under an id counts
 
     def _check_one(self, item) -> str | None:
         pid, quote = str(item.get("passage", "")).strip(), str(item.get("quote", ""))
@@ -440,11 +454,20 @@ class LiteratureSession:
             return "say which setting the quote supports (supports) and what you expect to change (expect)"
         if pid not in self.served:
             return "this passage was never served to this track by read_paper"
-        found, reason = match_quote(quote, self.served[pid]["text"])
+        text = self.served[pid]["text"]
+        found, reason = match_quote(quote, text)
         if found:
+            neg = cut_negation(quote, text)
+            if neg:
+                return (f'the quote leaves out "{neg}" from its sentence, which can reverse its meaning; '
+                        "quote the whole sentence")
             return None
         elsewhere = [k for k, v in self.served.items() if k != pid and match_quote(quote, v["text"])[0]]
-        return reason + (f"; it is in passage {elsewhere[0]}" if elsewhere else "")
+        if elsewhere:
+            return reason + f"; it is in passage {elsewhere[0]}"
+        near = closest_sentence(quote, text)
+        return reason + (f'. The closest sentence in that passage is: "{near}" Copy it exactly, including '
+                         "reference markers, hyphens and symbols." if near else "")
 
     def _log(self, row):
         full = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track, "try": self.try_number,

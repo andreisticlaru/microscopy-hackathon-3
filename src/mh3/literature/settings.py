@@ -15,7 +15,8 @@ class Settings:
     # --- limits (plan, T6)
     calls_per_try: int = 4            # search_papers + read_paper calls per try; failed calls count too
     cards_per_search: int = 5         # papers shown to the model per search
-    passages_per_read: int = 5        # PaperQA2 and OpenScholar: about 5 passages works best
+    passages_per_read: int = 8        # up to 8 paragraphs (about 1,000 words). Measured 17 Dec on 15 questions:
+                                      # 5 -> 11 answered, 8 -> 12, 12 -> 12 with 300 more words
     max_words_per_read: int = 1500    # all passages of one read together
     snippet_chars: int = 300          # abstract preview on a search card
     min_quote_chars: int = 40         # shortest quote the evidence check accepts
@@ -23,17 +24,19 @@ class Settings:
 
     # --- search
     semantic_results: int = 25        # OpenAlex search.semantic, 10 credits a call
-    keyword_results: int = 25         # OpenAlex title_and_abstract.search, 10 credits a call
+    keyword_results: int = 25         # OpenAlex search= (words in title, abstract and full text), 10 credits a call
     arxiv_results: int = 10           # arXiv API, free
     readable_bonus: float = 0.15      # small bonus for papers whose full text can be read: breaks near-ties only
+    arxiv_weight: float = 0.5         # arXiv's list counts half: its search only matches words, it does not rank by meaning
     fusion_k: int = 10                # reciprocal rank fusion constant: smaller = a source's own order counts more
     arxiv_min_match: float = 0.5      # an arXiv-only paper must contain at least this share of the query's words
-    card_weights: dict = field(default_factory=lambda: {"sources": 0.45, "title": 0.40, "abstract": 0.15})
+    card_weights: dict = field(default_factory=lambda: {"sources": 0.65, "title": 0.25, "abstract": 0.10})
 
     # --- reading
     section_bonus: dict = field(default_factory=lambda: {
         "method": 1.15, "experiment": 1.15, "training": 1.15, "implementation": 1.15,
         "result": 1.15, "discussion": 1.05, "conclusion": 1.0})
+    include_tables: bool = True       # serve table cells as passages (section "Table N")
     skip_sections: tuple = ("reference", "acknowledg", "funding", "conflict", "author contribution",
                             "data availability", "declaration", "competing interest", "supplementary")
 

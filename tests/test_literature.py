@@ -37,6 +37,19 @@ TEI = b"""<?xml version="1.0" encoding="UTF-8"?>
 </body></text></TEI>"""
 
 
+TEI2 = """<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0"><teiHeader><profileDesc><abstract><div><p>
+<s>A second imaginary paper about grain pictures.</s></p></div></abstract></profileDesc></teiHeader>
+<text><body>
+<div><head n="1.">Introduction</head><p><s>Earlier work reported that the zebra loss doubles the boundary score on all images.</s></p></div>
+<div><head n="2.">Methods</head><p><s>Every model was trained for twenty epochs on the same four training folds.</s></p></div>
+<div><head n="3.">Results</head></div>
+<div><head n="3.1.">Detail</head><p><s>As expected, no difference in training time was observed between any of the loss functions.</s> <s>The plain loss reached a score of 0.71 on the held out images.</s></p>
+<p><s>Scores were 0.71, 0.73 ... 0.80 across the folds tested in this study.</s></p></div>
+<figure type="table"><head>Table 2</head><figDesc>Training settings used for every run.</figDesc>
+<table><row><cell>Optimizer</cell><cell>Rate</cell></row><row><cell>Adam</cell><cell>0.001</cell></row></table></figure>
+</body></text></TEI>""".encode("utf-8")
+
 def work(n, title, doi=None, grobid=True, arxiv=None, retracted=False, abstract="An abstract about grains."):
     locs = [{"landing_page_url": f"https://arxiv.org/abs/{arxiv}", "pdf_url": None, "version": "submittedVersion"}] if arxiv else []
     return {"id": f"https://openalex.org/W{n}", "doi": f"https://doi.org/{doi}" if doi else None, "title": title,
@@ -49,7 +62,8 @@ def work(n, title, doi=None, grobid=True, arxiv=None, retracted=False, abstract=
 SEMANTIC = [work(1, "Grain counting with networks", "10.1/a"), work(2, "Closed paper about grains", "10.1/b", grobid=False),
             work(3, "Another grain paper", "10.1/c"), work(4, "Retracted grain paper", "10.1/d", retracted=True)]
 KEYWORD = [work(2, "Closed paper about grains", "10.1/b", grobid=False), work(5, "Keyword only paper", "10.1/e"),
-           work(6, "Sixth paper", "10.1/f"), work(7, "Seventh paper", "10.1/g")]
+           work(6, "Sixth paper", "10.1/f"), work(7, "Seventh paper", "10.1/g"), work(8, "Eighth paper", "10.1/h"),
+           work(9, "Ninth paper retracted", "10.1/i", retracted=True)]
 ARXIV_FEED = b"""<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom" xmlns:arxiv="http://arxiv.org/schemas/atom">
 <entry><id>http://arxiv.org/abs/2101.00001v1</id><title>Grain counting with networks</title><published>2021-01-01T00:00:00Z</published>
 <summary>Preprint of the same paper.</summary><arxiv:doi>10.1/a</arxiv:doi></entry>
@@ -97,7 +111,8 @@ class FakeNet:
                     return FakeResponse(json.dumps(w).encode(), {"x-ratelimit-credits-used": "0"})
             raise urllib.error.HTTPError(url, 404, "not found", {}, None)
         if u.hostname == "content.openalex.org":
-            return FakeResponse(TEI, {"x-ratelimit-credits-used": "100", "x-ratelimit-remaining": "8900"})
+            body = TEI2 if any(f"/works/{w}." in u.path for w in ("W8", "W9")) else TEI
+            return FakeResponse(body, {"x-ratelimit-credits-used": "100", "x-ratelimit-remaining": "8900"})
         if u.hostname == "export.arxiv.org":
             return FakeResponse(ARXIV_FEED)
         if u.hostname == "api.crossref.org":
@@ -408,6 +423,121 @@ class Adapters(Base):
         self.assertEqual([m.artifact["tool"] for m in tool_msgs], ["search_papers", "read_paper"])
         self.assertEqual(self.lit.try_summary()["quotes_accepted"], 1)
 
+
+
+class AfterReview(Base):
+    """Fixes from the review of 17 Dec, each measured before it was kept."""
+
+    def read8(self, question, lit=None, **kw):
+        return (lit or self.lit).read_paper("openalex:W8", question, **kw)
+
+    def pid_with(self, words, lit=None):
+        return next(k for k, v in (lit or self.lit).served.items() if words in v["text"])
+
+    def item(self, pid, quote):
+        return {"passage": pid, "quote": quote, "supports": "loss", "expect": "score up"}
+
+    def test_section_reaches_sub_sections(self):
+        text, _ = self.read8("score", section="Results")
+        self.assertNotIn("No section matches", text)     # "3. Results" has no text of its own, only "3.1. Detail"
+        body = text.split("<<<PAPER TEXT")[1]
+        self.assertIn("The plain loss reached a score of 0.71", body)
+        self.assertNotIn("twenty epochs", body)
+
+    def test_tables_listed_and_readable(self):
+        text, _ = self.read8("training settings")
+        self.assertIn('Tables (read one with section="Table 2" etc.): Table 2: Training settings', text)
+        text, _ = self.read8("optimizer rate", section="Table 2")
+        self.assertIn("Adam | 0.001", text.split("<<<PAPER TEXT")[1])
+
+    def test_no_passage_over_the_budget(self):
+        lit = self.session(max_words_per_read=20)
+        _, row = self.read8("loss score training", lit=lit)
+        self.assertTrue(row["passages"])
+        self.assertLessEqual(sum(p["words"] for p in row["passages"]), 20)
+
+    def test_long_sentence_split_verbatim(self):
+        long = " ".join(f"w{i}" for i in range(50))
+        parts = P._split_long(long, 20)
+        self.assertTrue(all(len(p.split()) <= 20 for p in parts))
+        self.assertEqual(" ".join(parts), long)
+
+    def test_replay_reads_full_text_without_a_key(self):
+        self.read8("score")
+        os.environ.pop("OPENALEX_API_KEY", None)
+        replay = self.session(track="B2r", replay=True)
+        replay.net.opener = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network used in replay"))
+        _, row = self.read8("score", lit=replay)
+        self.assertEqual(row["route"], "openalex_grobid")
+
+    def test_changed_passage_text_replaces_the_old_one(self):
+        rec = {"id": "openalex:W8", "doi": None, "title": "t", "year": 2020, "venue": None}
+        old = P.Passage("W8/P1", "Results", None, "The old parse of this passage said something rather different.")
+        new = P.Passage("W8/P1", "Results", None, "The new parse of this passage says the plain loss reached 0.71.")
+        self.lit._remember(old, rec)
+        self.lit._remember(new, rec)
+        lit2 = self.session()
+        self.assertEqual(lit2.served["W8/P1"]["text"], new.text)
+        self.assertTrue(lit2.check_evidence([self.item("W8/P1", new.text)]).ok)
+
+    def test_cut_negation_rejected(self):
+        self.read8("difference in training time between loss functions")
+        pid = self.pid_with("no difference in training time")
+        res = self.lit.check_evidence([self.item(pid, "difference in training time was observed between any of the loss functions")])
+        self.assertFalse(res.ok)
+        self.assertIn('leaves out "no"', res.problems[0])
+        res = self.lit.check_evidence([self.item(pid, "As expected, no difference in training time was observed between any of the loss functions.")])
+        self.assertTrue(res.ok, res.problems)
+
+    def test_rejection_shows_the_exact_sentence(self):
+        self.read8("plain loss score held out images")
+        pid = self.pid_with("plain loss reached")
+        res = self.lit.check_evidence([self.item(pid, "The plain loss reached a score of 0.17 on the held out images.")])
+        self.assertFalse(res.ok)
+        self.assertIn('The closest sentence in that passage is: "The plain loss reached a score of 0.71 on the held out images."',
+                      res.problems[0])
+
+    def test_final_full_stop_and_own_ellipsis(self):
+        self.lit.read_paper("openalex:W1", "zebra loss learning rate")
+        pid = self.pid_with("zebra loss and a learning rate")
+        res = self.lit.check_evidence([self.item(pid, "The network was trained with the zebra loss and a learning rate of 0.001.")])
+        self.assertTrue(res.ok, res.problems)
+        self.read8("scores across the folds")
+        pid = self.pid_with("0.73 ... 0.80")
+        res = self.lit.check_evidence([self.item(pid, "Scores were 0.71, 0.73 ... 0.80 across the folds tested in this study.")])
+        self.assertTrue(res.ok, res.problems)
+
+    def test_introduction_quote_warned(self):
+        self.read8("earlier work zebra loss doubles boundary score")
+        pid = self.pid_with("Earlier work reported")
+        res = self.lit.check_evidence([self.item(pid, "Earlier work reported that the zebra loss doubles the boundary score")])
+        self.assertTrue(res.ok, res.problems)
+        self.assertTrue(res.warnings)
+        self.assertIn("Introduction", res.warnings[0])
+
+    def test_openalex_retraction_shown_when_crossref_is_silent(self):
+        text, row = self.lit.read_paper("openalex:W9", "score")
+        self.assertIn("DOI confirmed, no retraction", text)
+        self.assertIn("WARNING: OpenAlex marks this paper as retracted.", text)
+        self.assertTrue(row["retracted"])
+
+    def test_arxiv_list_counts_half(self):
+        mk = lambda pid, title, found: {"id": pid, "openalex": None, "doi": None, "arxiv": None, "title": title,
+                                 "year": 2020, "venue": None, "cited_by": 0, "abstract": "", "has_grobid": False,
+                                 "oa_version": None, "retracted": False, "found_by": [found]}
+        a = mk("arxiv:1", "Counting grains in pictures", "arXiv")
+        o = mk("openalex:W1", "Pictures: counting grains", "OpenAlex (words)")
+        ranked = self.lit._merge([([a], self.lit.s.arxiv_weight), ([o], 1.0)], "counting grains in pictures")
+        self.assertEqual([r["id"] for r in ranked], ["openalex:W1", "arxiv:1"])
+        ranked = self.lit._merge([([a], 1.0), ([o], 1.0)], "counting grains in pictures")
+        self.assertEqual([r["id"] for r in ranked], ["arxiv:1", "openalex:W1"])   # same weight: list order decides
+
+    def test_pdf_email_block_dropped(self):
+        pages = ["A Title Of The Paper\nJane Doe, jane.doe@uni.example.org, Some University\n\n"
+                 "1 Introduction\nSome words here about the work that is done in this paper and more."]
+        items, _ = P.from_pdf_pages(pages)
+        self.assertFalse(any("@" in i[1] for i in items))
+        self.assertTrue(any("Some words here" in i[1] for i in items))
 
 if __name__ == "__main__":
     unittest.main()

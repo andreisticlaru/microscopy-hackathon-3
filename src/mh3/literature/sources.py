@@ -116,12 +116,15 @@ def _safe_query(q: str) -> str:
 
 
 def openalex_search(net: Net, query: str, semantic_n: int, keyword_n: int) -> tuple[list[list[dict]], list[Reply], list[str]]:
-    """Two ranked lists (by meaning, by keywords). Each list fails on its own."""
+    """Two ranked lists (by meaning, by keywords). Each list fails on its own.
+
+    The keyword list uses OpenAlex's plain search=, which also looks in full texts. The stricter
+    title_and_abstract.search needs every word in the title or abstract and returned nothing for most
+    realistic queries (Fable review, 17 Dec: 6 of 10 queries empty)."""
     lists, replies, notes = [], [], []
     for how, params in (
             ("meaning", {"search.semantic": query, "per_page": semantic_n, "select": _OA_FIELDS}),
-            ("keywords", {"filter": "title_and_abstract.search:" + _safe_query(query), "per_page": keyword_n,
-                          "select": _OA_FIELDS})):
+            ("keywords", {"search": _safe_query(query), "per_page": keyword_n, "select": _OA_FIELDS})):
         try:
             data, reply = _openalex_get(net, OPENALEX, params)
             replies.append(reply)
@@ -146,6 +149,8 @@ def openalex_grobid(net: Net, openalex_id: str) -> Reply:
     url = OPENALEX_CONTENT.format(openalex_id)
     k = keys().get("OPENALEX_API_KEY")
     if not k:
+        if net.s.replay:  # the cache is keyed without the key, so a cached copy is served without one
+            return net.get(url, max_bytes=20 * 1024 * 1024)
         raise SourceError("the OpenAlex full text needs OPENALEX_API_KEY")
     return net.get(url + "?" + urllib.parse.urlencode({"api_key": k}), max_bytes=20 * 1024 * 1024)
 

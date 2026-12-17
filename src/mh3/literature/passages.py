@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import math
 import re
+import unicodedata
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
@@ -24,7 +25,8 @@ class Passage:
     section: str
     page: int | None    # known only when the text came from a PDF
     text: str
-    kind: str = "body"  # body | caption | abstract
+    kind: str = "body"  # body | caption | abstract | table
+    parents: tuple = ()  # names of the enclosing sections, e.g. ("3 Results",) for "3.1 nnU-Net"
 
 
 # ------------------------------------------------------------------ parsing
@@ -64,9 +66,18 @@ def from_tei(xml: bytes) -> tuple[list[tuple[str, str, str]], list[str]]:
         for fig in body.iter(TEI + "figure"):
             head = fig.find(TEI + "head")
             desc = fig.find(TEI + "figDesc")
-            if desc is not None and _text_of(desc):
-                label = _clean("".join(head.itertext())).rstrip(" .,") if head is not None else "Figure"
-                out.append((f"{label} caption", _text_of(desc), "caption"))
+            label = _clean("".join(head.itertext())).rstrip(" .,") if head is not None else ""
+            rows = [" | ".join(_clean("".join(c.itertext())) for c in r.iter(TEI + "cell")) for r in fig.iter(TEI + "row")]
+            rows = [r for r in rows if r.replace("|", "").strip()]
+            if fig.get("type") == "table" and rows:
+                # a table: its caption plus its cells, row by row (cells joined by " | ", rows by " ; ")
+                name = label or "Table"
+                caption = _text_of(desc) if desc is not None else ""
+                out.append((name, (caption + " " if caption else "") + " ; ".join(rows), "table"))
+                if name not in sections:
+                    sections.append(name)
+            elif desc is not None and _text_of(desc):
+                out.append((f"{label or 'Figure'} caption", _text_of(desc), "caption"))
     return out, sections
 
 
@@ -110,6 +121,7 @@ def from_jats(xml: bytes) -> tuple[list[tuple[str, str, str]], list[str]]:
     return out, sections
 
 
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 _HEADING = re.compile(r"^(?:\d{1,2}(?:\.\d{1,2}){0,3}\.?|[IVX]{1,4}\.)\s+[A-Z][A-Za-z0-9 ,\-:&/()]{2,70}$")
 _REFERENCES = re.compile(r"^(?:\d{1,2}\.?\s+)?(References|Bibliography|REFERENCES|Acknowledg(e)?ments?)\s*$")
 
@@ -123,7 +135,8 @@ def pdf_pages(data: bytes) -> list[str]:
     except ImportError:
         raise ValueError("pypdf is not installed, so PDFs cannot be read (pip install pypdf)") from None
     try:
-        return [(p.extract_text() or "") for p in PdfReader(io.BytesIO(data)).pages]
+        # NFKC turns ligatures such as "\ufb01" back into plain letters, so words can be matched
+        return [unicodedata.normalize("NFKC", p.extract_text() or "") for p in PdfReader(io.BytesIO(data)).pages]
     except Exception as e:  # broken or encrypted PDF
         raise ValueError(f"PDF could not be read: {type(e).__name__}") from None
 
@@ -136,7 +149,9 @@ def from_pdf_pages(pages: list[str]) -> tuple[list[tuple[str, str, str, int]], l
 
     def flush():
         if para:
-            out.append((section, _clean(" ".join(para)), "body", para_page))
+            text = _clean(" ".join(para))
+            if not (section == "Text" and _EMAIL.search(text)):  # title block with author addresses
+                out.append((section, text, "body", para_page))
             para.clear()
 
     for page_no, page in enumerate(pages, 1):
@@ -178,13 +193,50 @@ def _merge_short(items):
     return merged
 
 
-def build(paper_key: str, items, settings: Settings) -> list[Passage]:
-    """Number the pieces, drop skipped sections, split very long ones (verbatim, at sentence ends)."""
+_NUMBER = re.compile(r"^((?:\d{1,2}\.)*\d{1,2})\.?\s")
+
+
+def parent_map(sections: list[str]) -> dict[str, tuple]:
+    """Enclosing sections of each heading, from the headings in reading order.
+
+    Numbered papers: "3.1.2 X" -> ("3 Results", "3.1 Y"). Unnumbered papers that write main headings in
+    capitals (RESULTS, METHODS): a mixed-case heading belongs to the capital heading before it."""
+    numbered = {}
+    for name in sections:
+        m = _NUMBER.match(name)
+        if m:
+            numbered.setdefault(m.group(1), name)
+    caps = [n for n in sections if n.isupper() and len(n) > 3]
+    mixed = [n for n in sections if not n.isupper()]
+    out, current_cap = {}, None
+    for name in sections:
+        m = _NUMBER.match(name)
+        if m:
+            parts = m.group(1).split(".")
+            out[name] = tuple(numbered[".".join(parts[:i])] for i in range(1, len(parts)) if ".".join(parts[:i]) in numbered)
+        elif name in ("Text", "Abstract"):
+            out[name] = ()
+        elif caps and mixed:
+            if name.isupper() and len(name) > 3:
+                current_cap = name
+                out[name] = ()
+            else:
+                out[name] = (current_cap,) if current_cap else ()
+    return out
+
+
+def build(paper_key: str, items, settings: Settings, sections: list[str] | None = None) -> list[Passage]:
+    """Number the pieces, drop skipped sections, split long ones (verbatim, at sentence ends if possible).
+    ``sections`` (all headings in reading order) lets a passage know its enclosing sections."""
+    parents_of = parent_map(sections if sections else list(dict.fromkeys(it[0] for it in items)))
     passages, n, seen = [], 0, set()
     for it in items:
         section, text, kind = it[0], it[1], it[2]
         page = it[3] if len(it) > 3 else None
-        if any(s in section.lower() for s in settings.skip_sections):
+        if kind == "table" and not settings.include_tables:
+            continue
+        parents = parents_of.get(section, ())
+        if any(s in name.lower() for s in settings.skip_sections for name in (section,) + parents):
             continue
         key = " ".join(tokens(text))
         if key in seen:  # GROBID sometimes repeats a figure caption as body text
@@ -192,20 +244,25 @@ def build(paper_key: str, items, settings: Settings) -> list[Passage]:
         seen.add(key)
         for chunk in _split_long(text, 250):
             n += 1
-            passages.append(Passage(f"{paper_key}/P{n}", section, page, chunk, kind))
+            passages.append(Passage(f"{paper_key}/P{n}", section, page, chunk, kind, parents))
     return passages
 
 
 def _split_long(text: str, max_words: int) -> list[str]:
+    """Split at sentence ends; a piece that is still too long (tables, formulas) is cut every max_words words."""
     if len(text.split()) <= max_words:
         return [text]
     sentences = re.split(r"(?<=[.!?])\s+(?=[A-Z(])", text)
+    pieces = []
+    for sent in sentences:
+        words = sent.split()
+        pieces += [" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words)] if len(words) > max_words else [sent]
     chunks, cur = [], []
-    for s in sentences:
-        if cur and len(" ".join(cur + [s]).split()) > max_words:
+    for piece in pieces:
+        if cur and len(" ".join(cur + [piece]).split()) > max_words:
             chunks.append(" ".join(cur))
             cur = []
-        cur.append(s)
+        cur.append(piece)
     if cur:
         chunks.append(" ".join(cur))
     return chunks
@@ -246,7 +303,7 @@ def rank(passages: list[Passage], question: str, settings: Settings, section: st
     pool = passages
     if section:
         wanted = section.lower().strip()
-        pool = [p for p in passages if wanted in p.section.lower()]
+        pool = [p for p in passages if any(wanted in name.lower() for name in (p.section,) + p.parents)]
         if not pool:
             pool, note = passages, f'No section matches "{section}", so the whole paper was searched.'
     q = tokens(question or "")
@@ -266,7 +323,8 @@ def rank(passages: list[Passage], question: str, settings: Settings, section: st
             if w in tf:
                 idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
                 score += idf * tf[w] * (k1 + 1) / (tf[w] + k1 * (1 - b + b * len(d) / avg))
-        bonus = max([v for k, v in settings.section_bonus.items() if k in p.section.lower()] or [1.0])
+        names = " ".join((p.section,) + p.parents).lower()
+        bonus = max([v for k, v in settings.section_bonus.items() if k in names] or [1.0])
         scored.append((score * bonus, p))
     order = sorted(range(len(scored)), key=lambda i: (-scored[i][0], i))
     best = [scored[i][1] for i in order if scored[i][0] > 0][: settings.passages_per_read]
@@ -280,7 +338,7 @@ def fit_words(passages: list[Passage], max_words: int) -> list[Passage]:
     kept, used = [], 0
     for p in passages:
         w = len(p.text.split())
-        if kept and used + w > max_words:
+        if used + w > max_words:
             continue
         kept.append(p)
         used += w
