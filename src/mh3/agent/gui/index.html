@@ -417,6 +417,7 @@ function drawBand(val){
 function handle(ev){
   switch (ev.kind){
   case "run_config": resetView(); setTrack(ev.track); $("#tracePath").textContent = "trace: " + ev.trace; $("#streamInfo").textContent = ev.track + (ev.demo ? " · demo" : ""); sys(`run ${ev.track} started`); break;
+  case "remote_gpu": $("#streamInfo").textContent += " · GPU " + ev.gpu; sys(`training on remote GPU: ${ev.gpu} · torch ${ev.torch} · ${ev.url}`); break;
   case "track_start": S.total = ev.tries; $("#triesCount").textContent = `${ev.done} / ${ev.tries}`; break;
   case "try_start": {
     S.tries = ev.attempt; $("#tryNo").textContent = `try ${ev.attempt} / ${S.total}`; turnByRole = {};
