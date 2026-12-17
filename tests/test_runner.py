@@ -64,3 +64,13 @@ def test_invalid_config_raises_before_any_work(tiny_data):
     with pytest.raises(ValueError):
         run(tiny_data, {"lr": 0.5})
     assert not os.path.exists(os.path.join(tiny_data["results"], "runs"))
+
+
+def test_wait_for_gpu_gives_up(monkeypatch):
+    from mh3 import runner
+    monkeypatch.setattr(runner, "gpu_busy", lambda: True)
+    monkeypatch.setattr(runner.time, "sleep", lambda s: None)
+    lines = []
+    assert runner.wait_for_gpu(poll_s=15, log=lines.append, max_wait_s=30) == 30
+    assert "starting anyway" in lines[-1]
+    assert runner.wait_for_gpu(max_wait_s=0, log=lines.append) == 0
