@@ -558,5 +558,54 @@ class AfterReview(Base):
         self.assertFalse(any("@" in i[1] for i in items))
         self.assertTrue(any("Some words here" in i[1] for i in items))
 
+
+class Excluded(Base):
+    """The dataset paper is hidden from every track (T7 leakage review): it names a working method and
+    reports scores on the test fields."""
+
+    @staticmethod
+    def rec(pid, title, found, openalex=None, doi=None, arxiv=None):
+        return {"id": pid, "openalex": openalex, "doi": doi, "arxiv": arxiv, "title": title, "year": 2024,
+                "venue": None, "cited_by": 0, "abstract": "segmentation of steel images", "has_grobid": True,
+                "oa_version": None, "retracted": False, "found_by": [found]}
+
+    def test_search_drops_every_version(self):
+        journal = self.rec("openalex:W4397043556", "Automated segmentation of large image datasets using artificial "
+                           "intelligence for microstructure characterisation and damage analysis", "OpenAlex (meaning)",
+                           openalex="W4397043556", doi="10.1016/j.matdes.2024.113031")
+        preprint = self.rec("arxiv:2401.01147", "Automated Segmentation of Large Image Datasets using Artificial "
+                            "Intelligence for Microstructure Characterisation, Damage Analysis and High-Throughput "
+                            "Modelling Input", "arXiv", arxiv="2401.01147")
+        copy = self.rec("openalex:W99", "Automated segmentation of large image datasets using artificial intelligence "
+                        "for microstructure characterisation", "OpenAlex (keywords)", openalex="W99")
+        other = self.rec("openalex:W5", "Automated segmentation of steel images", "OpenAlex (meaning)", openalex="W5")
+        for lists in ([[journal, other]], [([preprint], 0.5), ([other], 1.0)], [[copy, other]], [[preprint, journal, other]]):
+            ranked = self.lit._merge(lists, "automated segmentation of steel images")
+            self.assertEqual([r["id"] for r in ranked], ["openalex:W5"])
+
+    def test_read_refused_for_every_id_without_network(self):
+        for pid in ("openalex:W4397043556", "https://openalex.org/W4397043556", "10.1016/J.MATDES.2024.113031",
+                    "https://doi.org/10.1016/j.matdes.2024.113031", "arXiv:2401.01147v2", "10.48550/arXiv.2401.01147"):
+            self.fake.urls.clear()
+            lit = self.session()
+            text, row = lit.read_paper(pid, "which method and score")
+            self.assertEqual(row["status"], "error", pid)
+            self.assertIn("not available in this study", text, pid)
+            self.assertEqual(self.fake.urls, [], pid)
+            self.assertEqual(lit.served, {}, pid)
+
+    def test_read_refused_when_found_under_another_id(self):
+        self.lit.papers["openalex:W77"] = self.rec("openalex:W77", "Some title", "OpenAlex (meaning)", openalex="W77",
+                                                  doi="10.1016/j.matdes.2024.113031")
+        text, row = self.lit.read_paper("openalex:W77", "method")
+        self.assertEqual(row["status"], "error")
+        self.assertFalse(any("content.openalex.org" in u for u in self.fake.urls))
+
+    def test_refusal_gives_no_reason(self):
+        text, _ = self.lit.read_paper("arxiv:2401.01147", "method")
+        self.assertIn("not available in this study", text)
+        for word in ("dataset", "leak", "test", "excluded", "blocked", "nnu-net"):
+            self.assertNotIn(word, text.lower())
+
 if __name__ == "__main__":
     unittest.main()
