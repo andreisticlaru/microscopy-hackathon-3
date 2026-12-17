@@ -221,5 +221,17 @@ python scripts/make_figures.py      # writes figures/
   - **Where agents run:** on the TU Wien hub, from Andrei's account. Keys in `~/.mh3.env` with `MH3_ENV_FILE` pointing at it, never in the repo.
   - **Also decided earlier:** LangChain for every LLM call; one GPU job at a time.
   - **Still open:** which single LLM B2 uses, and which models B3 may pick from; whether the best configuration gets 2 extra seeds before the one test scoring.
+- **Terms for the agentic system** (agreed 18 Dec; use these words in code, docs and talks):
+
+  | Term | Meaning | Owner |
+  |---|---|---|
+  | **Framework** | LangChain (`create_agent`, middleware, tool plumbing). We build on it; we don't version it. | LangChain |
+  | **Harness** (the agentic system) | Our code around the LLMs: the agent loop, the roles and how they connect, the judge's logic, the logbook, the evidence layer, how tools work. Our selling point. | us |
+  | **Configuration** | What fills the harness without changing its structure: system prompts, briefing, skills, tool descriptions, limits (literature calls, tries, model calls), judge thresholds, model per role. | us |
+  | **Agent** | Harness + configuration + model profile. B2 (one model for every role) and B3 (a model per role) are two model profiles. | |
+  | **Environment** (setup) | The task the agent works on: data and split, settings menu, GPU and platform, B0 reference, training time. Not part of the agent. | the task |
+  | **Run** | One agent in one environment with one seed. | |
+
+  **Version numbers** (major.minor.patch): a change to the harness structure (loop steps, roles, who talks to whom, judge logic, a new kind of memory) is a **major** step (v1 → v2 → v3). A change to the configuration (skills, prompts, briefing, tool descriptions, budgets, thresholds, models per role) is a **minor** step (v1.2 → v1.3). A change that leaves behaviour the same (logging, fixes that change no decision) is a **patch** (v1.2.0 → v1.2.1). Edge cases: a new tool is major if the loop must change to use it, minor if it only joins a role's tool list; a new judge threshold is minor, a new judge rule is major; a bigger settings menu is an environment change, recorded but not a version. v1.x is the fixed pipeline (`loop.py`), v2.0 the free single agent (`loop_v2.py`, never run with an API key). The registry of versions that ran is `harness/registry/`.
 - **Roles:** _TBD_
 - **Git:** see "Git workflow" above (`dev` + `<type>/<description>` branches + Conventional Commits).
