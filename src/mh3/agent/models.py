@@ -28,8 +28,9 @@ EFFORT = {"main": "medium", "researcher": "low", "critic": "low", "analyst": "lo
 class Router:
     """B2: same model everywhere. B3: role default, one step up the ladder after each failure of that role."""
 
-    def __init__(self, track: str, b2_model: str = B2_MODEL):
+    def __init__(self, track: str, b2_model: str = B2_MODEL, role_models: dict | None = None):
         self.track, self.b2_model = track, b2_model
+        self.role_models = role_models or {}  # B3 only: the user's per-role choice replaces the default
         self.failures = {r: 0 for r in ROLES}
         self.log: list[dict] = []
 
@@ -38,6 +39,8 @@ class Router:
             model, why = self.b2_model, "B2: one model for every role"
         else:
             model, why = B3_DEFAULTS[role]
+            if self.role_models.get(role):
+                model, why = self.role_models[role], "chosen by the user for this role"
             steps = self.failures[role]
             if steps:
                 i = min(LADDER.index(model) + steps, len(LADDER) - 1)
@@ -100,5 +103,7 @@ class UsageMeter(BaseCallbackHandler):
 def make_model(name: str, role: str, meter: UsageMeter):
     """A ChatAnthropic for one role. Kept tiny so tests can swap in a fake model factory."""
     from langchain_anthropic import ChatAnthropic
-    return ChatAnthropic(model=name, max_tokens=16000, output_config={"effort": EFFORT[role]},
+    # streaming + summarized thinking: the tracer sees every token and the reasoning summary as it arrives
+    return ChatAnthropic(model=name, max_tokens=16000, output_config={"effort": EFFORT[role]}, streaming=True,
+                         thinking={"type": "adaptive", "display": "summarized"},
                          callbacks=[meter], metadata={"mh3_role": role})

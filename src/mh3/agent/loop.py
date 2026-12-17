@@ -11,6 +11,7 @@ The loop resumes from the logbook, so a crash or a restart never repeats or lose
 
 import json
 import os
+import threading
 import time
 
 from mh3._deps import append_row, read_rows
@@ -100,13 +101,16 @@ class AgentLoop:
     """run_track() runs the remaining tries of one track. Everything external is injectable for tests."""
 
     def __init__(self, track, lit=None, runner=None, model_factory=make_model, tries=TRIES,
-                 b2_model=None, results_dir=None, summary_path=B0_SUMMARY, skills_dir=SKILLS, log=print):
+                 b2_model=None, results_dir=None, summary_path=B0_SUMMARY, skills_dir=SKILLS, log=print,
+                 tracer=None, role_models=None):
         assert track in ("B2", "B3"), "the agent loop runs the agent tracks B2 and B3"
         if runner is None:
             from mh3.runner import run_experiment as runner
         self.track, self.lit, self.runner, self.tries = track, lit, runner, tries
         self.model_factory, self.results_dir, self.log = model_factory, results_dir, log
-        self.router = Router(track, **({"b2_model": b2_model} if b2_model else {}))
+        self.router = Router(track, role_models=role_models, **({"b2_model": b2_model} if b2_model else {}))
+        self.tracer = tracer
+        self.emit = tracer.emit if tracer else (lambda *a, **k: None)
         self.meter = UsageMeter()
         self.noise, self.b0 = noise_band(summary_path), b0_mean(summary_path)
         self.system = _read(BRIEFING)
@@ -121,8 +125,10 @@ class AgentLoop:
             if os.path.exists(path):
                 texts.append(_read(path))
                 self.skills_used.add(name)
+                self.emit("skill", role=role, skill=name, chars=len(texts[-1]))
             else:
                 self.skills_missing.add(name)
+                self.emit("skill_missing", role=role, skill=name)
         return texts
 
     # ------------------------------------------------------------------ one LLM role
@@ -131,15 +137,22 @@ class AgentLoop:
         from langchain.agents import create_agent
         from langchain.agents.middleware import ModelCallLimitMiddleware, ModelRetryMiddleware, ToolCallLimitMiddleware
 
-        model = self.model_factory(self.router.pick(role), role, self.meter)
+        name = self.router.pick(role)
+        self.emit("agent_start", role=role, model=name, why=self.router.log[-1]["why"],
+                  tools=[t.name for t, _ in tools])
+        model = self.model_factory(name, role, self.meter)
         limits = [ToolCallLimitMiddleware(tool_name=t.name, run_limit=n) for t, n in tools if n]
         agent = create_agent(model, [t for t, _ in tools],
                              system_prompt="\n\n".join([self.system, *self._skills(role)]),
                              middleware=[ModelCallLimitMiddleware(run_limit=MODEL_CALLS[role], exit_behavior="end"),
                                          ModelRetryMiddleware(max_retries=2), *limits])
-        result = agent.invoke({"messages": [{"role": "user", "content": user_text}]})
+        self.emit("prompt", role=role, text=user_text)
+        result = agent.invoke({"messages": [{"role": "user", "content": user_text}]},
+                              {"callbacks": [self.tracer], "metadata": {"mh3_role": role}} if self.tracer else None)
         msgs = result.get("messages", [])
-        return msgs[-1].text if msgs and hasattr(msgs[-1], "text") else ""
+        text = msgs[-1].text if msgs and hasattr(msgs[-1], "text") else ""
+        self.emit("agent_end", role=role, text=text)
+        return text
 
     def _submit_tool(self, name, schema, check, holder, description):
         from langchain_core.tools import StructuredTool
@@ -147,6 +160,7 @@ class AgentLoop:
         def submit(**kw):
             obj = schema(**kw)
             problems = check(obj) if check else []
+            self.emit("check", tool=name, ok=not problems, problems=problems)
             if problems:
                 holder.setdefault("rejected", []).append(problems)
                 return "Rejected, nothing was run. Fix these and submit again:\n- " + "\n- ".join(problems)
@@ -229,6 +243,7 @@ class AgentLoop:
     def run_track(self):
         rows = read_rows(self.track, self.results_dir)
         analysis = rows[-1].get("analysis") if rows else None
+        self.emit("track_start", track=self.track, tries=self.tries, done=len(rows))
         for t in range(len(rows) + 1, self.tries + 1):
             row = self._one_try(t, rows, analysis)
             append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier tries
@@ -236,7 +251,10 @@ class AgentLoop:
             analysis = row.get("analysis")
             self.log(f"[{self.track}] try {t}: {row['status']} {row['decision']} "
                      f"({row['decision_reason']}); LLM ${row['llm']['cost_usd']:.3f}")
-        return best_kept(rows)
+        best = best_kept(rows)
+        self.emit("track_end", track=self.track, best=best and {"try": best["try"], "change": best["change"],
+                                                                 "val": best["val"]})
+        return best
 
     def _one_try(self, t, rows, analysis):
         t0, calls0, routes0 = time.perf_counter(), len(self.meter.calls), len(self.router.log)
@@ -249,14 +267,19 @@ class AgentLoop:
         if self.lit is not None:
             self.lit.start_try(t)
         state = state_text(self.track, rows, best_cfg, ref_short, self.noise, self.tries - t + 1, analysis)
+        self.emit("try_start", track=self.track, attempt=t, config=best_cfg, reference=ref_short, noise=self.noise)
 
         held, feedback, critique, critiques = {}, None, None, []
         for rnd in range(CRITIC_ROUNDS + 1):
+            self.emit("step", step="propose", round=rnd)
             held = self._propose(state, best_cfg, rows, feedback)
             card = held.get("obj")
             if card is None:
                 break
+            self.emit("card", card=card.model_dump())
+            self.emit("step", step="critic", round=rnd)
             critique = self._critique(state, card)
+            self.emit("critique", critique=critique.model_dump() if critique else None)
             critiques.append(critique.model_dump() if critique else None)
             if not critique or critique.verdict == "go" or rnd == CRITIC_ROUNDS:
                 break
@@ -273,8 +296,21 @@ class AgentLoop:
         else:
             change, config = card_config(card, best_cfg)
             sources = [c["passage"] for c in held.get("citations", [])] or ["own reasoning"]
-            res = self.runner(config, self.track, seed=0, idea=card.hypothesis[:120], sources=sources,
-                              actor=row["actor"], **({"results_dir": self.results_dir} if self.results_dir else {}))
+            self.emit("step", step="train")
+            self.emit("train_start", change=change, config=config)
+            stop = threading.Event()
+            if self.tracer:
+                from mh3.agent.trace import watch_training
+                runs = os.path.join(self.results_dir or os.environ.get("MH3_RESULTS", os.path.join(REPO, "results")), "runs")
+                threading.Thread(target=watch_training, args=(self.tracer, runs, stop, time.time() - 1),
+                                 daemon=True).start()
+            try:
+                res = self.runner(config, self.track, seed=0, idea=card.hypothesis[:120], sources=sources,
+                                  actor=row["actor"], **({"results_dir": self.results_dir} if self.results_dir else {}))
+            finally:
+                stop.set()
+            self.emit("train_end", status=res.status, run_id=res.run_id, gpu_seconds=res.gpu_seconds,
+                      val={k: v for k, v in (res.val or {}).items() if k != "per_image"}, error=res.error)
             val = {k: v for k, v in (res.val or {}).items() if k != "per_image"} if res.val else None
             row.update(run_id=res.run_id, status=res.status, val=val, gpu_seconds=res.gpu_seconds,
                        change=change, config=config, card=card.model_dump(), hypothesis=card.hypothesis,
@@ -291,11 +327,16 @@ class AgentLoop:
                            "prediction_verdict": row["verdict"], **error_pattern(res.val, ref_val, self.noise)}
                 if self.lit is not None:
                     row["outcomes"] = self.lit.record_outcome(t, ref_val, val)
+            self.emit("verdict", decision=row["decision"], reason=row["decision_reason"], verdict=row["verdict"])
+            self.emit("step", step="analyse")
             row["analysis"] = self._analyse(state, card, numbers)
+            self.emit("analysis", analysis=row["analysis"])
         if self.lit is not None:
             row["literature"] = self.lit.try_summary(t)
         row["llm"] = self.meter.since(calls0)
         row["model_choices"] = self.router.log[routes0:]
         row["skills_used"], row["skills_missing"] = sorted(self.skills_used), sorted(self.skills_missing)
         row["wall_seconds"] = round(time.perf_counter() - t0, 1)
+        self.emit("try_end", attempt=t, status=row["status"], decision=row["decision"], llm=row["llm"],
+                  wall_seconds=row["wall_seconds"])
         return row

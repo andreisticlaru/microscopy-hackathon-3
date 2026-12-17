@@ -18,8 +18,25 @@ B0 = {"iou_martensite": {"mean": 0.80, "std": 0.002}, "frac_mae_pp": {"mean": 3.
 
 
 class FakeToolModel(GenericFakeChatModel):
+    streaming: bool = False  # set True like ChatAnthropic(streaming=True), so tokens reach the callbacks
+
     def bind_tools(self, tools, **kw):
         return self
+
+    def _stream(self, messages, stop=None, run_manager=None, **kw):
+        """Word-by-word text like a real streaming model; tool calls in one chunk (the base fake drops them)."""
+        from langchain_core.messages import AIMessageChunk
+        from langchain_core.outputs import ChatGenerationChunk
+        msg = next(self.messages)
+        words = msg.content.split(" ") if msg.content else []
+        for i, w in enumerate(words):
+            chunk = ChatGenerationChunk(message=AIMessageChunk(content=w + (" " if i < len(words) - 1 else "")))
+            if run_manager:
+                run_manager.on_llm_new_token(chunk.text, chunk=chunk)
+            yield chunk
+        if msg.tool_calls:
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=[
+                {"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": 0} for c in msg.tool_calls]))
 
 
 def call(name, args, i=0):
@@ -38,7 +55,7 @@ def script(per_role):
 
     def factory(name, role, meter):
         msgs = runs[role].pop(0)
-        return FakeToolModel(messages=iter(msgs + [AIMessage(content="done")]), callbacks=[meter],
+        return FakeToolModel(messages=iter(msgs + [AIMessage(content="done, card submitted")]), callbacks=[meter], streaming=True,
                              metadata={"mh3_role": role})
     return factory
 
@@ -197,3 +214,23 @@ def test_check_track_gates(tmp_path, summary):
     assert rows[0]["llm"]["calls"] == 6 and {c["role"] for c in rows[0]["llm"]["per_call"]} == {"main", "critic", "analyst"}
     rows[0]["verdict"] = None
     assert ct.check_rows(rows) == ["try 1: scored but has no verdict"]
+
+
+def test_tracer_sees_every_step(tmp_path, summary):
+    from mh3.agent.trace import Tracer
+    tr = Tracer(str(tmp_path / "trace.txt"))
+    q = tr.listen()
+    make(tmp_path, summary, script({"main": [[call("submit_card", card())]], "critic": [go()],
+                                    "analyst": [analysis()]}), fake_runner(0.82), tracer=tr).run_track()
+    kinds = {e["kind"] for e in tr.history}
+    assert {"track_start", "try_start", "skill", "agent_start", "llm_start", "token", "tool_start", "tool_end",
+            "check", "card", "critique", "train_start", "train_end", "verdict", "analysis", "try_end"} <= kinds
+    assert {e["role"] for e in tr.history if e["kind"] in ("token", "tool_start")} == {"main", "critic", "analyst"}
+    assert q.qsize() == len(tr.history)
+    txt = (tmp_path / "trace.txt").read_text(encoding="utf-8")
+    assert "submit_card" in txt and "verdict" in txt
+
+
+def test_user_role_models_override_b3():
+    r = Router("B3", role_models={"analyst": "claude-opus-5-5"})
+    assert r.pick("analyst") == "claude-opus-5-5" and r.pick("critic") == "claude-sonnet-5-5"

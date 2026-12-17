@@ -42,6 +42,18 @@ Same roles, tools, skills and limits. The only difference is which model each ro
 | D8 | Server-side refusal fallbacks are **off** | Not verified through `ChatAnthropic` 1.9.1; a refusal is logged as an LLM error and retried | `make_model()` |
 | D9 | Limits: main 12 model calls, researcher 10, critic 3, analyst 3; 3 card submits; 2 researcher questions | Rough guesses, enough for one try | `loop.py` constants |
 
+## Agent console (GUI) and trace
+
+`python scripts/agent_gui.py` opens http://127.0.0.1:8765, or add `--demo` for a scripted run with no key, no GPU and no cost. In the console you pick the track and the models (one for B2, one per role for B3), start a run, and watch every step live: the reasoning summary and text token by token, tool calls with their arguments and results, the code checks, the hypothesis card, the critic, training lines (loss, epoch, time), the verdict against the noise band, tokens and cost per role, the skills loaded, and the routing choices. Every event is also written to `results/agent_traces/<track>-<time>.txt`. Mocks are in [figures/mocks/](../figures/mocks/).
+
+How it works: `mh3/agent/trace.py` is a LangChain callback handler, passed to every `agent.invoke`, so it sees all roles and sub-agents. The loop adds its own step events. `train.py` prints one line per epoch to `train.log`, and the tracer tails it. The server uses only the standard library (`http.server` plus Server-Sent Events), so there is nothing new to install.
+
+| # | Decision | Why |
+|---|---|---|
+| D10 | Standard-library server with SSE and one HTML file | Nothing to install on the hub; it works through the Jupyter proxy or an SSH tunnel |
+| D11 | "Reasoning" shows the model's **reasoning summary** (`thinking.display = "summarized"`) | The API never returns the raw chain of thought on current models |
+| D12 | Models stream (`streaming=True`) | Needed for live tokens; the cost stays the same |
+
 ## Open questions
 
 - D3 and D4: which models the team wants (CLAUDE.md lists this as still open).
