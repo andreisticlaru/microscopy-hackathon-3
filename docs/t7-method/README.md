@@ -77,7 +77,7 @@ Too long to send on all 80 calls for a rare moment. Simplest wiring: append the 
 - [propose-minimal.md](skills/test/propose-minimal.md) + [research-minimal.md](skills/test/research-minimal.md) against the default set: do 1,000 words beat about 220?
 - [critic-reversal.md](skills/test/critic-reversal.md) against your `critic.md`: it keeps your five revise reasons and adds one check (would this evidence look the same if the hypothesis were false?).
 
-Your `bridge_sim.py` lets a Claude Code agent play the model, so the test needs no API money.
+`run_agent.py --fake-run --skills-dir <folder>` runs an arm with fake training (no GPU; the model calls still cost a little). Your `bridge_sim.py` could make it free, with a Claude Code agent as the model, but it has no skills-folder option yet: it reads `src/mh3/agent/skills/`.
 
 ## 4. Extra: the reviewer would delete these, look only if you are curious
 
@@ -90,8 +90,33 @@ Your `bridge_sim.py` lets a Claude Code agent play the model, so the test needs 
 3. `finish(summary)` is kept only in the trace, not in the logbook row or `results/`.
 4. `loop_v2.py` L185-186: a configuration whose run failed for an outside reason can never be run again.
 5. Dead in v2: `SKILLS_BY_ROLE["researcher"]`, `SUB_CALLS["researcher"]`, the `Analysis` model.
+6. Since commit 4283c3a, `run_agent.py --lit-calls` defaults to 12 literature calls between runs; the team decision is 4. The skills read the number from `show_state`, so they work with either; the real runs should pass the agreed value.
 
 More (prompt caching, two names for the same fraction column, a second paid critic call after a revise): [notes/review.md](notes/review.md), section 4.
+
+## Test before you merge: prompt for your Claude
+
+Paste this in your repo once your workflow is stable. Nothing is merged or changed without your yes.
+
+```text
+Read docs/t7-method/README.md from branch origin/docs/t7-method-skills (use git show or a
+git worktree; do not merge it). Our agent loop is src/mh3/agent/loop_v2.py on my current branch.
+
+1. Check each skill in the README index against the loop as it is now: do the tools and fields
+   it names exist, does it clash with our critic.md or the code rules? List the ones that no
+   longer fit, with the reason.
+2. Build test folders outside the repo, each a full skill set plus our own critic.md, headers
+   cut as in the README: (a) our current skills, (b) the README default set, (c) the default set
+   with propose-minimal as propose.md and research-minimal as research.md.
+3. Run each arm the same way: python scripts/run_agent.py --track B2 --fake-run
+   --results-dir /tmp/t7-<arm> --skills-dir <folder> --lit-calls 4 (fake training, no GPU).
+4. Compare the arms from the logbook rows and the trace: does each card name a rival, and a
+   falsified_if that would favour it? Is expected_size above the noise band? Is the last run
+   used? How often does the critic say revise? How many tokens per track?
+5. Give me a table and a recommendation: which files to copy into src/mh3/agent/skills/, which
+   to drop, and whether to push the on-demand texts from code. Do not commit, push or change the
+   loop without asking me.
+```
 
 ## Notes and sources
 
