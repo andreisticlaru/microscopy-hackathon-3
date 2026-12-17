@@ -12,5 +12,6 @@ segmentation-models-pytorch==0.6.0
 albumentations==2.0.8
 numpy>=1.26  # not pinned: the hub ships 1.26.4, upgrading it can break preinstalled packages
 Pillow>=10   # not pinned: the hub ships 12.3
+scipy>=1.11  # metrics.py (T2); not pinned: preinstalled on the hub and Colab
 PyYAML==6.0.5
 pytest==9.2.0
