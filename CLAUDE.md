@@ -199,7 +199,7 @@ docs/, tools/ hackathon reference (already here)
 ```bash
 conda create -n mh3 python=3.11 -y && conda activate mh3
 pip install -r requirements.txt
-python scripts/download_data.py     # fetch the challenge dataset into data/
+python scripts/standin_data/fetch_data.py --out data/raw   # then prepare_data.py and to_plan_format.py: see scripts/standin_data/README.md
 python scripts/train.py             # on the V100
 python scripts/evaluate.py          # metrics + robustness tests
 python scripts/make_figures.py      # writes figures/
