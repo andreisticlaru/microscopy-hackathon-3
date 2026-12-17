@@ -38,6 +38,8 @@ def main():
     ap.add_argument("--loop", default="v2", choices=["v1", "v2"], help="v1 fixed pipeline, v2 free agent")
     ap.add_argument("--tries", type=int, default=TRIES)
     ap.add_argument("--cooldown", type=float, default=0, help="v2: seconds between training runs, so the GPU cools")
+    ap.add_argument("--max-gpu-c", type=float, default=68, help="v2: GPU temperature limit; 0 turns the guard off")
+    ap.add_argument("--lit-calls", type=int, default=12, help="literature calls per try (team decision was 4)")
     ap.add_argument("--fake-run", action="store_true", help="fake training scores, no GPU")
     ap.add_argument("--no-literature", action="store_true", help="run without Nick's literature tool")
     ap.add_argument("--b2-model", default=None, help="override the single B2 model (decision D3)")
@@ -48,10 +50,11 @@ def main():
         ap.error("--fake-run needs --results-dir, so fake rows never reach the real logbook")
 
     load_env_file()  # MH3_ENV_FILE, then ./.env; never printed
-    lit = None if a.no_literature else LiteratureSession(a.track)
+    from mh3.literature import Settings
+    lit = None if a.no_literature else LiteratureSession(a.track, settings=Settings(calls_per_try=a.lit_calls))
     loop = (AgentLoopV2 if a.loop == "v2" else AgentLoop)(a.track, lit=lit, runner=fake_runner if a.fake_run else None, tries=a.tries,
                      b2_model=a.b2_model, results_dir=a.results_dir, skills_dir=a.skills_dir,
-                     **({"cooldown_s": a.cooldown} if a.loop == "v2" else {}))
+                     **({"cooldown_s": a.cooldown, "max_gpu_c": a.max_gpu_c} if a.loop == "v2" else {}))
     best = loop.run_track()
     print("best kept:", best["change"] if best else "none (nothing beat the reference)")
 

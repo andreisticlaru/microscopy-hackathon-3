@@ -33,7 +33,7 @@ class AgentLoopV2:
 
     def __init__(self, track, lit=None, runner=None, model_factory=make_model, tries=TRIES,
                  b2_model=None, results_dir=None, summary_path=B0_SUMMARY, skills_dir=SKILLS, log=print,
-                 tracer=None, role_models=None, cooldown_s=0):
+                 tracer=None, role_models=None, cooldown_s=0, max_gpu_c=None):
         assert track in ("B2", "B3"), "the agent runs the agent tracks B2 and B3"
         if runner is None:
             from mh3.runner import run_experiment as runner
@@ -48,6 +48,7 @@ class AgentLoopV2:
         self.skills_dir = skills_dir
         self.skills_used, self.skills_missing = set(), set()
         self.cooldown_s, self._last_run_end = cooldown_s, 0.0  # pause between runs, so the GPU/CPU cools down
+        self.max_gpu_c = max_gpu_c  # None: no heat guard (tests); scripts set it, default 68 C
 
     def _skills(self, role):
         texts = []
@@ -200,7 +201,8 @@ class AgentLoopV2:
         self.emit("step", step="critic")
         critique = self._critique(card)
         self.emit("critique", critique=critique.model_dump() if critique else None)
-        self.critiques.append(critique.model_dump() if critique else None)
+        # a failed reviewer call is recorded, never read as approval; check_track.py flags the run
+        self.critiques.append(critique.model_dump() if critique else {"verdict": "critic_failed", "issues": []})
         if critique and critique.verdict == "revise" and not self.revised:
             self.revised = True  # one revision per run; after that the run goes ahead
             return "The reviewer asked for a revision (no run used):\n- " + "\n- ".join(critique.issues)
@@ -219,6 +221,58 @@ class AgentLoopV2:
         out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors")})
         out.update(scores=row["val"], runs_left=self.tries - len(self.rows))
         return json.dumps(out, indent=1, default=str)
+
+    # ------------------------------------------------------------------ heat guard (GPU below MH3_MAX_GPU_C)
+
+    @staticmethod
+    def _gpu_temp():
+        import subprocess
+        try:
+            out = subprocess.run(["nvidia-smi", "--query-gpu=temperature.gpu", "--format=csv,noheader"],
+                                 capture_output=True, text=True, timeout=10).stdout
+            return max(float(x) for x in out.split())
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None  # no NVIDIA GPU: nothing to guard
+
+    def _wait_cool(self):
+        """Hold the next run until the GPU is below max_gpu_c. Waits as long as it takes."""
+        limit = self.max_gpu_c
+        while limit and (temp := self._gpu_temp()) is not None and temp >= limit:
+            self.emit("cooldown", reason=f"GPU at {temp:.0f} C, waiting for < {limit:.0f} C before the next run")
+            time.sleep(30)
+
+    def _heat_watchdog(self, stop):
+        """During training: pause the training process at the limit, resume 4 C below it."""
+        try:
+            import psutil
+        except ImportError:
+            self.emit("cooldown", reason="psutil missing: no pause during training, only the start gate")
+            return
+        limit, paused = self.max_gpu_c, []
+        while not stop.wait(5):
+            temp = self._gpu_temp()
+            if temp is None:
+                return
+            if not paused and temp >= limit:
+                paused = [p for p in psutil.process_iter(["cmdline"])
+                          if any("train.py" in c for c in (p.info["cmdline"] or [])) and "--run-dir" in (p.info["cmdline"] or [])]
+                for p in paused:
+                    p.suspend()
+                if paused:
+                    self.emit("cooldown", reason=f"GPU at {temp:.0f} C: training paused")
+            elif paused and temp <= limit - 4:
+                for p in paused:
+                    try:
+                        p.resume()
+                    except psutil.NoSuchProcess:
+                        pass
+                self.emit("cooldown", reason=f"GPU at {temp:.0f} C: training resumed")
+                paused = []
+        for p in paused:  # never leave a process suspended
+            try:
+                p.resume()
+            except psutil.NoSuchProcess:
+                pass
 
     def _headline(self, row, ref, best):
         """One line that says what happened and why decision and verdict can differ."""
@@ -241,7 +295,10 @@ class AgentLoopV2:
         if self._last_run_end and wait > 0:
             self.emit("cooldown", seconds=round(wait))
             time.sleep(wait)
+        self._wait_cool()
         stop = threading.Event()
+        if self.max_gpu_c:
+            threading.Thread(target=self._heat_watchdog, args=(stop,), daemon=True).start()
         if self.tracer:
             from mh3.agent.trace import watch_training
             runs = os.path.join(self.results_dir or os.environ.get("MH3_RESULTS", os.path.join(REPO, "results")), "runs")

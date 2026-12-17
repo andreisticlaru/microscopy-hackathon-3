@@ -31,12 +31,15 @@ def run(a):
     load_env_file()
 
     def factory(name, role, meter):
-        if role != "main":  # the critic is a separate, real model call, so it is independent of the "main" brain
-            return make_model("claude-haiku-5-5", role, meter)
-        return BridgeChatModel(bridge_dir=a.bridge, role=role, model_name=name, callbacks=[meter],
+        if role != "main" and a.critic == "api":  # a real API call (needs ANTHROPIC_API_KEY)
+            return make_model(name, role, meter)  # the router's choice: B2 = the one model, B3 = per role
+        # each role has its own folder, so a separate subagent can answer it independently
+        return BridgeChatModel(bridge_dir=a.bridge if role == "main" else os.path.join(a.bridge, role), role=role, model_name=name, callbacks=[meter],
                                metadata={"mh3_role": role})
     tracer = Tracer(os.path.join(a.bridge, "trace.txt"))
-    loop = AgentLoopV2(a.track, runner=runner_for(a.sim), results_dir=a.sim, model_factory=factory, tracer=tracer,
+    from mh3.literature import LiteratureSession, Settings
+    lit = LiteratureSession(a.track, settings=Settings(calls_per_try=a.lit_calls)) if a.lit_calls else None
+    loop = AgentLoopV2(a.track, lit=lit, max_gpu_c=a.max_gpu_c, runner=runner_for(a.sim), results_dir=a.sim, model_factory=factory, tracer=tracer,
                        summary_path=os.path.join(a.sim, "b0_summary.json"), tries=a.tries, cooldown_s=a.cooldown)
     try:
         best = loop.run_track()
@@ -52,7 +55,7 @@ def next_request(a):
         todo = [f for f in reqs if not os.path.exists(os.path.join(a.bridge, f.replace("req-", "res-")))]
         if todo:
             break
-        if os.path.exists(os.path.join(a.bridge, "DONE")):
+        if any(os.path.exists(os.path.join(d, "DONE")) for d in (a.bridge, os.path.dirname(a.bridge))):  # role folders
             print("DONE: the harness has ended. Stop.")
             return
         time.sleep(1)
@@ -93,6 +96,9 @@ if __name__ == "__main__":
     ap.add_argument("--track", default="B2")
     ap.add_argument("--tries", type=int, default=4)
     ap.add_argument("--cooldown", type=float, default=60, help="seconds between training runs (heat)")
+    ap.add_argument("--max-gpu-c", type=float, default=68, help="GPU temperature limit; 0 turns the guard off")
+    ap.add_argument("--critic", default="bridge", choices=["bridge", "api"], help="who answers the critic role")
+    ap.add_argument("--lit-calls", type=int, default=12, help="literature calls between runs; 0 = literature off")
     a = ap.parse_args()
     os.makedirs(a.bridge, exist_ok=True)
     run(a) if a.cmd == "run" else next_request(a)

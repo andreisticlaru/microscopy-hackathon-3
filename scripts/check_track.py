@@ -35,6 +35,8 @@ def check_rows(rows, tries=TRIES):
             problems.append(f"{t}: failed without a reason")
         if r.get("sources") not in (None, [], ["own reasoning"]) and not r.get("citations"):
             problems.append(f"{t}: cites {r['sources']} but no checked citations")
+        if any((c or {}).get("verdict") == "critic_failed" for c in r.get("critique") or []):
+            problems.append(f"{t}: the reviewer call failed, so the run had no method review")
         llm = r.get("llm") or {}
         if not llm.get("calls"):
             problems.append(f"{t}: no LLM calls logged")

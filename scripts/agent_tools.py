@@ -48,6 +48,14 @@ def make_data(root):
         json.dump(split, fh)
 
 
+def _device():
+    try:
+        import torch
+        return "cuda" if torch.cuda.is_available() else "cpu"
+    except ImportError:
+        return "cpu"
+
+
 def runner_for(sim):
     """Simulation runner with a heat cap: training may use half the CPU cores (the child inherits these)."""
     from mh3.runner import run_experiment
@@ -56,7 +64,8 @@ def runner_for(sim):
         os.environ[k] = os.environ.get("MH3_SIM_THREADS", threads)
     return functools.partial(run_experiment, data_root=os.path.join(sim, "data"),
                              split_path=os.path.join(sim, "data", "split.json"), max_epochs=12, budget_s=150,
-                             timeout_s=600, pretrained=True, device="cpu", wait_gpu=False, workers=0)
+                             timeout_s=600, pretrained=True, device=os.environ.get("MH3_SIM_DEVICE", _device()),
+                             wait_gpu=False, workers=0)
 
 
 def main():
@@ -74,6 +83,9 @@ def main():
         make_data(os.path.join(sim, "data"))
         vals = []
         for seed in (0, 1):  # two seeds: the noise band is measured, not assumed
+            while (temp := AgentLoopV2._gpu_temp()) is not None and temp >= 68:  # same heat gate as the agent
+                print(f"GPU at {temp:.0f} C, waiting for < 68 C")
+                __import__("time").sleep(30)
             res = runner_for(sim)(B0_CONFIG, "B0", seed=seed, results_dir=sim)
             if res.status != "ok":
                 sys.exit(f"B0 failed: {res.error}")
