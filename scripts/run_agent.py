@@ -18,6 +18,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
 
 from mh3.agent.loop import SKILLS, TRIES, AgentLoop  # noqa: E402
+from mh3.agent.loop_v2 import AgentLoopV2  # noqa: E402
 from mh3.literature import LiteratureSession, load_env_file  # noqa: E402
 from mh3.runner import RunResult  # noqa: E402
 
@@ -34,7 +35,9 @@ def fake_runner(config, track, seed=0, **kw):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--track", required=True, choices=["B2", "B3"])
+    ap.add_argument("--loop", default="v2", choices=["v1", "v2"], help="v1 fixed pipeline, v2 free agent")
     ap.add_argument("--tries", type=int, default=TRIES)
+    ap.add_argument("--cooldown", type=float, default=0, help="v2: seconds between training runs, so the GPU cools")
     ap.add_argument("--fake-run", action="store_true", help="fake training scores, no GPU")
     ap.add_argument("--no-literature", action="store_true", help="run without Nick's literature tool")
     ap.add_argument("--b2-model", default=None, help="override the single B2 model (decision D3)")
@@ -46,8 +49,9 @@ def main():
 
     load_env_file()  # MH3_ENV_FILE, then ./.env; never printed
     lit = None if a.no_literature else LiteratureSession(a.track)
-    loop = AgentLoop(a.track, lit=lit, runner=fake_runner if a.fake_run else None, tries=a.tries,
-                     b2_model=a.b2_model, results_dir=a.results_dir, skills_dir=a.skills_dir)
+    loop = (AgentLoopV2 if a.loop == "v2" else AgentLoop)(a.track, lit=lit, runner=fake_runner if a.fake_run else None, tries=a.tries,
+                     b2_model=a.b2_model, results_dir=a.results_dir, skills_dir=a.skills_dir,
+                     **({"cooldown_s": a.cooldown} if a.loop == "v2" else {}))
     best = loop.run_track()
     print("best kept:", best["change"] if best else "none (nothing beat the reference)")
 

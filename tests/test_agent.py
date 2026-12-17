@@ -234,3 +234,20 @@ def test_tracer_sees_every_step(tmp_path, summary):
 def test_user_role_models_override_b3():
     r = Router("B3", role_models={"analyst": "claude-opus-5-5"})
     assert r.pick("analyst") == "claude-opus-5-5" and r.pick("critic") == "claude-sonnet-5-5"
+
+
+def test_v2_free_agent_respects_run_budget(tmp_path, summary):
+    from mh3.agent.loop_v2 import AgentLoopV2
+    runner = fake_runner(0.82)
+    main = [call("show_state", {}, 0), call("run_experiment", card(lr="7"), 1),  # off the menu: rejected, free
+            call("run_experiment", card(), 2), call("inspect_errors", {"run": 1}, 3),
+            call("run_experiment", card(lr="0.0001"), 4), call("run_experiment", card(lr="0.0003"), 5),
+            call("finish", {"summary": "budget spent"}, 6)]
+    loop = AgentLoopV2("B2", runner=runner, model_factory=script({"main": [main], "critic": [go(), go()]}), tries=2,
+                       results_dir=str(tmp_path / "res"), summary_path=summary, log=lambda *a: None)
+    loop.run_track()
+    from mh3._deps import read_rows
+    rows = read_rows("B2", str(tmp_path / "res"))
+    assert len(rows) == 2 and len(runner.seen) == 2  # the third run was refused by code
+    assert rows[0]["rejected_cards"] and rows[0]["decision"] == "keep" and rows[0]["loop"] == "v2"
+    assert rows[1]["config"]["lr"] == pytest.approx(0.0001) and loop.finished == "budget spent"

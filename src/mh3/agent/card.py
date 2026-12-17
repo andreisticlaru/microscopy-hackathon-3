@@ -17,7 +17,7 @@ Metric = Literal["iou_martensite", "iou_ferrite", "miou", "precision_martensite"
 
 class SettingChange(BaseModel):
     key: Literal[tuple(SEARCH_SPACE)]  # type: ignore[valid-type]
-    value: str = Field(description="one option from the menu, written as in the menu, e.g. 0.001 or flips")
+    value: str | int | float = Field(description="one option from the menu, as in the menu, e.g. 0.001 or flips")
 
 
 class EvidenceItem(BaseModel):
