@@ -39,7 +39,7 @@ def main():
     ap.add_argument("--tries", type=int, default=TRIES)
     ap.add_argument("--cooldown", type=float, default=0, help="v2: seconds between training runs, so the GPU cools")
     ap.add_argument("--max-gpu-c", type=float, default=68, help="v2: GPU temperature limit; 0 turns the guard off")
-    ap.add_argument("--lit-calls", type=int, default=12, help="literature calls per try (team decision was 4)")
+    ap.add_argument("--lit-calls", type=int, default=4, help="literature calls per try (team decision: 4)")
     ap.add_argument("--fake-run", action="store_true", help="fake training scores, no GPU")
     ap.add_argument("--no-literature", action="store_true", help="run without Nick's literature tool")
     ap.add_argument("--b2-model", default=None, help="override the single B2 model (decision D3)")
