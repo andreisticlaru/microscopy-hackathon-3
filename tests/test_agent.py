@@ -1,0 +1,199 @@
+"""The T5 agent loop with a scripted fake model: no API key, no GPU, no network."""
+
+import json
+
+import pytest
+
+pytest.importorskip("langchain")
+
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel  # noqa: E402
+from langchain_core.messages import AIMessage  # noqa: E402
+
+from mh3.agent.card import HypothesisCard, verdict  # noqa: E402
+from mh3.agent.loop import AgentLoop  # noqa: E402
+from mh3.agent.models import Router  # noqa: E402
+from mh3.runner import RunResult  # noqa: E402
+
+B0 = {"iou_martensite": {"mean": 0.80, "std": 0.002}, "frac_mae_pp": {"mean": 3.0, "std": 0.2}}
+
+
+class FakeToolModel(GenericFakeChatModel):
+    def bind_tools(self, tools, **kw):
+        return self
+
+
+def call(name, args, i=0):
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"c{i}", "type": "tool_call"}])
+
+
+def card(lr="0.001", hyp="If lr goes down, IoU goes up, because steps are smaller."):
+    return {"changes": [{"key": "lr", "value": lr}], "hypothesis": hyp, "metric": "iou_martensite",
+            "direction": "up", "expected_size": 0.01, "falsified_if": "IoU does not rise",
+            "own_reasoning": "smaller steps"}
+
+
+def script(per_role):
+    """model_factory that replays per_role[role] (a list of message lists, one per agent run)."""
+    runs = {r: list(v) for r, v in per_role.items()}
+
+    def factory(name, role, meter):
+        msgs = runs[role].pop(0)
+        return FakeToolModel(messages=iter(msgs + [AIMessage(content="done")]), callbacks=[meter],
+                             metadata={"mh3_role": role})
+    return factory
+
+
+def fake_runner(iou):
+    seen = []
+
+    def run(config, track, seed=0, **kw):
+        seen.append(config)
+        return RunResult("r1", "ok", {"iou_martensite": iou, "frac_mae_pp": 3.0, "per_image": [
+            {"id": "a", "iou_martensite": iou, "frac_pred": 0.3, "frac_gt": 0.25}]}, 480.0, 500.0, None)
+    run.seen = seen
+    return run
+
+
+@pytest.fixture
+def summary(tmp_path):
+    p = tmp_path / "b0.json"
+    p.write_text(json.dumps(B0))
+    return str(p)
+
+
+def make(tmp_path, summary, factory, runner, tries=1, **kw):
+    return AgentLoop("B3", runner=runner, model_factory=factory, tries=tries, results_dir=str(tmp_path / "res"),
+                     summary_path=summary, log=lambda *a: None, **kw)
+
+
+def go():
+    return [call("submit_review", {"verdict": "go", "issues": []})]
+
+
+def analysis():
+    return [call("submit_analysis", {"observations": ["IoU 0.82"], "candidate_causes": ["lr"],
+                                     "next_question": "seed?"})]
+
+
+def test_one_try_keeps_and_logs(tmp_path, summary):
+    runner = fake_runner(0.82)
+    loop = make(tmp_path, summary, script({"main": [[call("submit_card", card())]], "critic": [go()],
+                                          "analyst": [analysis()]}), runner)
+    best = loop.run_track()
+    assert runner.seen[0]["lr"] == pytest.approx(0.001)
+    assert best["decision"] == "keep" and best["verdict"]["verdict"] == "confirmed"
+    assert best["analysis"]["next_question"] == "seed?"
+    assert best["skills_missing"] == [] and "propose" in best["skills_used"]
+    assert [c["role"] for c in best["model_choices"]] == ["main", "critic", "analyst"]
+    assert best["model_choices"][0]["model"] == "claude-opus-5-5"
+
+
+def test_rejected_card_is_fixed_in_same_run(tmp_path, summary):
+    bad = card(lr="7")  # not on the menu
+    loop = make(tmp_path, summary, script({"main": [[call("submit_card", bad, 0), call("submit_card", card(), 1)]],
+                                          "critic": [go()], "analyst": [analysis()]}), fake_runner(0.80))
+    row = loop.run_track() or loop_rows(tmp_path)[0]
+    assert len(row["rejected_cards"]) == 1 and row["status"] == "ok"
+
+
+def loop_rows(tmp_path):
+    from mh3._deps import read_rows
+    return read_rows("B3", str(tmp_path / "res"))
+
+
+def test_no_card_counts_as_failed_try_and_resume(tmp_path, summary):
+    runner = fake_runner(0.82)
+    nothing = [AIMessage(content="I give up")]
+    loop = make(tmp_path, summary, script({"main": [nothing]}), runner, tries=1)
+    assert loop.run_track() is None
+    rows = loop_rows(tmp_path)
+    assert rows[0]["status"] == "failed" and runner.seen == []
+    # resume: a second loop with tries=1 has nothing left to do
+    make(tmp_path, summary, script({}), runner, tries=1).run_track()
+    assert len(loop_rows(tmp_path)) == 1
+
+
+def test_critic_revise_sends_card_back_once(tmp_path, summary):
+    revise = [call("submit_review", {"verdict": "revise", "issues": ["no control"]})]
+    loop = make(tmp_path, summary, script({"main": [[call("submit_card", card())],
+                                                    [call("submit_card", card(lr="0.0001"))]],
+                                          "critic": [revise, go()], "analyst": [analysis()]}), fake_runner(0.79))
+    loop.run_track()
+    row = loop_rows(tmp_path)[0]
+    assert [c["verdict"] for c in row["critique"]] == ["revise", "go"]
+    assert row["config"]["lr"] == pytest.approx(0.0001) and row["decision"] == "revert"
+
+
+def test_router_escalates_b3_only():
+    r = Router("B3")
+    assert r.pick("analyst") == "claude-haiku-5-5"
+    r.failed("analyst")
+    assert r.pick("analyst") == "claude-sonnet-5-5"
+    r.succeeded("analyst")
+    assert r.pick("analyst") == "claude-haiku-5-5"
+    b2 = Router("B2")
+    b2.failed("analyst")
+    assert b2.pick("analyst") == "claude-opus-5-5"
+
+
+def test_verdict_noise_band():
+    c = HypothesisCard(**card()).model_dump()
+    noise = {"iou_martensite": 0.004}
+    assert verdict(c, {"iou_martensite": 0.80}, {"iou_martensite": 0.803}, noise)["verdict"] == "inconclusive"
+    assert verdict(c, {"iou_martensite": 0.80}, {"iou_martensite": 0.81}, noise)["verdict"] == "confirmed"
+    assert verdict(c, {"iou_martensite": 0.80}, {"iou_martensite": 0.79}, noise)["verdict"] == "refuted"
+
+
+class FakeLit:
+    """Stands in for LiteratureSession: accepts only passage P1, no network."""
+
+    def __init__(self):
+        self.tries, self.outcomes = [], []
+
+    def start_try(self, n):
+        self.tries.append(n)
+
+    def calls_left(self):
+        return 4
+
+    def check_evidence(self, items):
+        from mh3.literature import EvidenceResult
+        bad = [f"{i['passage']}: not read" for i in items if isinstance(i, dict) and i["passage"] != "P1"]
+        cites = [{"passage": i["passage"]} for i in items if isinstance(i, dict) and i["passage"] == "P1"]
+        return EvidenceResult(not bad, bad, cites, [])
+
+    def record_outcome(self, t, before, after):
+        self.outcomes.append(t)
+        return []
+
+    def try_summary(self, t):
+        return {"try": t}
+
+
+def test_literature_evidence_checked(tmp_path, summary, monkeypatch):
+    import mh3.literature
+    monkeypatch.setattr(mh3.literature, "langchain_tools", lambda lit: [])
+    ev = lambda p: {**card(), "evidence": [{"passage": p, "quote": "q", "expect": "up"}], "own_reasoning": None}
+    lit = FakeLit()
+    main = [call("ask_researcher", {"question": "lr?"}, 0), call("submit_card", ev("P9"), 1),
+            call("submit_card", ev("P1"), 2)]
+    loop = make(tmp_path, summary, script({"main": [main], "researcher": [[]], "critic": [go()],
+                                          "analyst": [analysis()]}), fake_runner(0.82), lit=lit)
+    row = loop.run_track()
+    assert row["rejected_cards"] == [["P9: not read"]] and row["sources"] == ["P1"]
+    assert lit.tries == [1] and lit.outcomes == [1] and row["literature"] == {"try": 1}
+    assert "researcher" in [c["role"] for c in row["model_choices"]]
+
+
+def test_check_track_gates(tmp_path, summary):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("check_track", "scripts/check_track.py")
+    ct = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(ct)
+    make(tmp_path, summary, script({"main": [[call("submit_card", card())]], "critic": [go()],
+                                    "analyst": [analysis()]}), fake_runner(0.82)).run_track()
+    rows = loop_rows(tmp_path)
+    assert ct.check_rows(rows) == []
+    assert rows[0]["llm"]["calls"] == 6 and {c["role"] for c in rows[0]["llm"]["per_call"]} == {"main", "critic", "analyst"}
+    rows[0]["verdict"] = None
+    assert ct.check_rows(rows) == ["try 1: scored but has no verdict"]
