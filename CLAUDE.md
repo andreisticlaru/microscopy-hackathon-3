@@ -30,7 +30,7 @@ There is no official code freeze.
 
 ## Rules vs proposals
 
-- **Rules** are only the official requirements (section 2 of [docs/plan-1.21.md](docs/plan-1.21.md), from the challenge proposal and Miro text) and the official schedule above. Team decisions are marked as such in the plan (section 3).
+- **Rules** are only the official requirements (section 2 of [docs/plan-1.21.md](docs/plan-1.21.md), from the challenge proposal and Miro text) and the official schedule above. Team decisions are listed in "Our project → Team decisions" below (older ones also in the plan, section 3).
 - **Everything else is a proposal.** Never present your own idea, an estimate, a schedule or anything from the old AI super plan as a rule, deadline or fact. Label it as a proposal (*super-plan proposal* for ideas from the deleted super plan).
 - Each owner decides how to implement their task and writes their own sub-plan. We stick to the team plan and the project board.
 
@@ -210,6 +210,16 @@ python scripts/make_figures.py      # writes figures/
 - **Team:** David, Andrei, Nick, Daniel
 - **Challenge:** 1.21, Agent-Guided Model Design and Optimization for Phase Segmentation in Multiphase Steels (Heeju Ahn, SKKU). Chosen Dec 15. Data: DP800 benchmark of 170 SEM image and mask pairs (143 train, 20 validation, 7 internal test), labels ferrite, martensite and ignore. Deliver phase maps and phase-area fractions, and compare a common baseline (B0) with researcher-led (B1), single-LLM agent (B2) and task-dependent LLM selection (B3) on accuracy, phase-fraction error, researcher effort, run time and LLM resource use. Full text is in `Microscopy Hackathon 3.csv`, the short entry in [docs/challenges.md](docs/challenges.md).
 - **Challenge repo / dataset:** everything sorted by source in [topic/](topic/README.md) (proposal, Zenodo record, paper, contact). The prepared 170-pair subset is not public yet.
-- **Approach:** _TBD_
+- **Team decisions (Thu 17 Dec).** These are agreed; follow them, and don't reopen them without the team:
+  - **Tracks:** B0, B2, B3. **No B1** (no time); state it as a limitation in the summary, since R6 asks for it.
+  - **What B2/B3 may change:** only the fixed settings menu (`SEARCH_SPACE` in `src/mh3/config.py`), no free code changes. A stated limitation: the proposal says the architecture "is not restricted".
+  - **Budget:** 4 tries per track, 8 minutes of training per try (as B0).
+  - **Failed runs:** a crash or a run over 15 minutes counts as a try.
+  - **Keep rule:** as in `keep_change()` in `src/mh3/config.py`: +0.005 martensite IoU, martensite fraction error at most 0.5 pp worse. The first try is compared with the B0 mean, later tries with the best kept one. B0 seed noise on split_v2 is ±0.002.
+  - **Literature:** only Nick's tool (`src/mh3/literature`), at most 4 calls per try, the same for every track (R9). The dataset paper is hidden from it.
+  - **Data:** `data/splits/split_v2.json` (overlapping fields kept together). `split_v1` is history only. B0 on split_v2: martensite IoU 0.803 ± 0.002.
+  - **Where agents run:** on the TU Wien hub, from Andrei's account. Keys in `~/.mh3.env` with `MH3_ENV_FILE` pointing at it, never in the repo.
+  - **Also decided earlier:** LangChain for every LLM call; one GPU job at a time.
+  - **Still open:** which single LLM B2 uses, and which models B3 may pick from; whether the best configuration gets 2 extra seeds before the one test scoring.
 - **Roles:** _TBD_
 - **Git:** see "Git workflow" above (`dev` + `<type>/<description>` branches + Conventional Commits).
