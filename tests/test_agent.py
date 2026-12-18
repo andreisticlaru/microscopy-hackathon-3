@@ -935,3 +935,47 @@ def test_v1_analysis_schema_unchanged():
 def test_cleared_text_says_where_the_notes_are():
     from mh3.agent.loop_v2 import MAIN_MIDDLEWARE
     assert MAIN_MIDDLEWARE[0].edits[0].placeholder == "Cleared to save space. show_state has the notes of this track."
+
+
+# ---------------------------------------------------------------------- v3: model choice in B3 (Task 12)
+
+
+def test_b3_main_changes_researcher_model(tmp_path, summary):
+    from mh3.agent.trace import Tracer
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    seen = []
+    main = [call("choose_model", {"role": "researcher", "model": "claude-opus-5-5",
+                                  "reason": "stopped after 2 calls twice"}, 0),
+            call("ask_researcher", {"question": "lr?", "kind": "method"}, 1), call("show_state", {}, 2),
+            call("finish", {"summary": "s"}, 3)]
+    base = script({"main": [main], "researcher": [PHASE, [call("submit_findings", {"claims": [], "open": []})]]})
+
+    def factory(name, role, meter):
+        seen.append((role, name))
+        return base(name, role, meter)
+    loop = make_v2(tmp_path, summary, factory, fake_runner(0.82), track="B3", lit=ReadingLit(), tracer=tracer)
+    loop.run_track()
+    assert tool_outputs(tracer, "Done. The researcher uses claude-opus-5-5")
+    assert seen == [("researcher", "claude-sonnet-5-5"), ("main", "claude-opus-5-5"),
+                    ("researcher", "claude-opus-5-5")]
+    assert loop.router.log[-1]["by"] == "main agent" and loop.router.log[-1]["model"] == "claude-opus-5-5"
+    assert "model-choice" in loop.skills_used
+    state = tool_outputs(tracer, "Track B3.")[0]
+    stats = json.loads(state.split("Model use per role and model so far: ")[1].split("\n")[0])
+    assert stats["researcher"]["claude-sonnet-5-5"]["calls_used_of_limit"] == ["2/16"]  # the research phase: submit_findings, reply
+    assert stats["researcher"]["claude-opus-5-5"]["calls_used_of_limit"] == ["2/10"]
+    assert "iou" not in json.dumps(stats)
+
+
+def test_b2_has_no_choose_model(tmp_path, summary):
+    from mh3.agent.loop import SKILLS
+    choice = open(f"{SKILLS}/model-choice.md", encoding="utf-8").read()
+    b2 = make_v2(tmp_path / "b2", summary, script({}), fake_runner(0.82))
+    b3 = make_v2(tmp_path / "b3", summary, script({}), fake_runner(0.82), track="B3")
+    for loop in (b2, b3):
+        loop.rows, loop.finished = [], None
+    assert "choose_model" not in [t.name for t in b2._tools()] and "choose_model" in [t.name for t in b3._tools()]
+    assert choice not in b2._skills("main") and choice in b3._skills("main")
+    assert all(choice not in b3._skills(r) for r in ("researcher", "analyst", "critic"))
+    assert "Model use per role" not in b2._state() and "Model use per role" in b3._state()
+    assert b2.router.choose("researcher", "claude-opus-5-5", "r").startswith("Not done.")

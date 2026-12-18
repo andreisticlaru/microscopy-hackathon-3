@@ -23,29 +23,52 @@ B3_DEFAULTS = {  # decision D4 (open: team)
     "analyst": ("claude-haiku-5-5", "summarises numbers that code already computed; routine"),
 }
 EFFORT = {"main": "medium", "researcher": "low", "critic": "low", "analyst": "low"}
+CHOOSABLE = ("researcher", "analyst", "critic")  # B3: the main agent may set these; its own model stays fixed
 
 
 class Router:
-    """B2: same model everywhere. B3: role default, one step up the ladder after each failure of that role."""
+    """B2: same model everywhere. B3: role default, one step up the ladder after each failure of that role.
 
-    def __init__(self, track: str, b2_model: str = B2_MODEL, role_models: dict | None = None):
+    B3 model choice by the main agent (F1): choose() sets the starting model of a sub-agent role for its next
+    calls. Precedence in pick(): the main agent's choice > the user's role_models > B3_DEFAULTS; the failure
+    escalation still applies on top, so the code rule (R8) works the same for every starting model, and a
+    choice resets that role's failure streak, so the next call uses exactly the model the agent asked for.
+
+    stats() reads the UsageMeter given as `meter` (or set later: router.meter = meter) and the counters the
+    loop feeds with note(); it never holds a score.
+    """
+
+    def __init__(self, track: str, b2_model: str = B2_MODEL, role_models: dict | None = None,
+                 meter: "UsageMeter | None" = None):
         self.track, self.b2_model = track, b2_model
         self.role_models = role_models or {}  # B3 only: the user's per-role choice replaces the default
         self.failures = {r: 0 for r in ROLES}
         self.log: list[dict] = []
+        self.meter = meter
+        self.chosen: dict[str, tuple[str, str]] = {}  # role -> (model, reason), set by the main agent (B3)
+        self.last: dict[str, str] = {}  # role -> the model pick() returned last
+        self.counters: dict[tuple[str, str], dict] = {}  # (role, model) -> loop counters, see note()
 
     def pick(self, role: str) -> str:
+        by = None
         if self.track != "B3":
             model, why = self.b2_model, "B2: one model for every role"
         else:
             model, why = B3_DEFAULTS[role]
             if self.role_models.get(role):
                 model, why = self.role_models[role], "chosen by the user for this role"
+            if role in self.chosen:
+                model, reason = self.chosen[role]
+                why, by = f"chosen by the main agent: {reason}", "main agent"
             steps = self.failures[role]
             if steps:
                 i = min(LADDER.index(model) + steps, len(LADDER) - 1)
-                model, why = LADDER[i], f"{why}; escalated {steps} step(s) after failed {role} call(s)"
-        self.log.append({"role": role, "model": model, "why": why, "time": time.strftime("%H:%M:%S")})
+                model, why, by = LADDER[i], f"{why}; escalated {steps} step(s) after failed {role} call(s)", None
+        entry = {"role": role, "model": model, "why": why, "time": time.strftime("%H:%M:%S")}
+        if by:
+            entry["by"] = by
+        self.log.append(entry)
+        self.last[role] = model
         return model
 
     def failed(self, role: str) -> None:
@@ -53,6 +76,68 @@ class Router:
 
     def succeeded(self, role: str) -> None:
         self.failures[role] = 0  # failure history is per streak, so one bad call doesn't pin the big model
+
+    def choose(self, role: str, model: str, reason: str) -> str:
+        """B3 only: the main agent sets the model for the role's next calls. Returns agent-facing text."""
+        if self.track != "B3":
+            return "Not done. B2 uses one model for every role."
+        roles = ", ".join(CHOOSABLE[:-1]) + " or " + CHOOSABLE[-1]
+        if role == "main":
+            return f"Not done. The main agent keeps its model for the whole track. You can choose for {roles}."
+        if role not in CHOOSABLE:
+            return f"Not done. Unknown role {role!r}. You can choose for {roles}."
+        if model not in LADDER:
+            return f"Not done. Unknown model {model!r}. Allowed models: {', '.join(sorted(LADDER))}."
+        if not (reason or "").strip():
+            return "Not done. Give a reason for the choice. It goes into the log."
+        self.chosen[role] = (model, reason.strip())
+        self.failures[role] = 0
+        self.log.append({"role": role, "model": model, "why": reason.strip(), "by": "main agent",
+                         "time": time.strftime("%H:%M:%S")})
+        return f"Done. The {role} uses {model} from its next call on."
+
+    def note(self, role: str, model: str | None = None, *, rejected_cards: int = 0, calls_used: int | None = None,
+             limit: int | None = None) -> None:
+        """The loop's counters for stats(). model=None: the model pick() returned last for this role.
+
+        rejected_cards: cards sent back that this role's run is answerable for, added to the count.
+        calls_used, limit: one finished sub-agent run used `calls_used` model calls of its `limit`; kept as
+        "used/limit" strings in order, one per run (e.g. ["2/10", "2/10"] reads "stopped after 2 calls twice").
+        """
+        model = model or self.last.get(role) or "?"
+        c = self.counters.setdefault((role, model), {"rejected_cards": 0, "calls_used_of_limit": []})
+        c["rejected_cards"] += rejected_cards
+        if calls_used is not None:
+            c["calls_used_of_limit"].append(f"{calls_used}/{limit if limit is not None else '?'}")
+
+    def stats(self) -> dict[str, dict[str, dict]]:
+        """Per role and model: calls, errors, rejected_cards, tokens, seconds, cost_usd, calls_used_of_limit.
+
+        Calls, errors, tokens (in + out), seconds and cost come from the meter's rows (all calls so far);
+        rejected_cards and calls_used_of_limit from note(). Never a score: only these fields are copied.
+        """
+        out: dict[str, dict[str, dict]] = {}
+
+        def cell(role, model):
+            return out.setdefault(role, {}).setdefault(model, {
+                "calls": 0, "errors": 0, "rejected_cards": 0, "tokens": 0, "seconds": 0.0, "cost_usd": 0.0,
+                "calls_used_of_limit": []})
+
+        for r in (self.meter.calls if self.meter is not None else []):
+            s = cell(r.get("role") or "?", r.get("model") or "?")
+            s["calls"] += 1
+            s["errors"] += 1 if "error" in r else 0
+            s["tokens"] += r.get("tokens_in", 0) + r.get("tokens_out", 0)
+            s["seconds"] += r.get("seconds", 0.0)
+            s["cost_usd"] += r.get("cost_usd", 0.0)
+        for (role, model), c in list(self.counters.items()):  # a tool thread may add a key
+            s = cell(role, model)
+            s["rejected_cards"] += c["rejected_cards"]
+            s["calls_used_of_limit"] += c["calls_used_of_limit"]
+        for models in out.values():
+            for s in models.values():
+                s["seconds"], s["cost_usd"] = round(s["seconds"], 2), round(s["cost_usd"], 6)
+        return out
 
 
 class UsageMeter(BaseCallbackHandler):

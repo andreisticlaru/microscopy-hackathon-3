@@ -37,7 +37,7 @@ from mh3.agent.card import Analysis, Critique, Findings, HypothesisCard, card_co
 from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_device, b0_mean, best_kept,
                             error_pattern, noise_band)
 from mh3.agent.memory import QUOTES_ARE_DATA, TrackMemory
-from mh3.agent.models import Router, UsageMeter, make_model
+from mh3.agent.models import LADDER, Router, UsageMeter, make_model
 from mh3.agent.skills_wiring import check_skills, due_skills, load_manifest
 from mh3.agent.training_facts import expected_epochs, load_speed_table, training_curve
 from mh3.config import B0_CONFIG, keep_change
@@ -94,10 +94,11 @@ class AgentLoopV2:
             from mh3.runner import run_experiment as runner
         self.track, self.lit, self.runner, self.tries = track, lit, runner, tries
         self.model_factory, self.results_dir, self.log = model_factory, results_dir, log
-        self.router = Router(track, role_models=role_models, **({"b2_model": b2_model} if b2_model else {}))
+        self.meter = UsageMeter()
+        self.router = Router(track, role_models=role_models, meter=self.meter,
+                             **({"b2_model": b2_model} if b2_model else {}))
         self.tracer = tracer
         self.emit = tracer.emit if tracer else (lambda *a, **k: None)
-        self.meter = UsageMeter()
         self.noise, self.b0 = noise_band(summary_path), b0_mean(summary_path)
         self.summary_path = summary_path
         self.speed_table = self._load_speed_table(summary_path)
@@ -125,7 +126,10 @@ class AgentLoopV2:
         return text
 
     def _skills(self, role):
-        return [t for t in (self._skill_text(role, n) for n in self.manifest["always"][role]) if t]
+        names = list(self.manifest["always"][role])
+        if role == "main" and self.track == "B3":
+            names += self.manifest.get("b3_only", [])  # B3 only: the main agent also gets model-choice
+        return [t for t in (self._skill_text(role, n) for n in names) if t]
 
     def _due_skill_text(self):
         """The text of every on-demand skill whose trigger holds now, for the main agent."""
@@ -150,7 +154,11 @@ class AgentLoopV2:
         cfg = {"recursion_limit": 4 * calls + 10, "metadata": {"mh3_role": role, "mh3_step": step}}
         if self.tracer:
             cfg["callbacks"] = [self.tracer]
+        n0 = len(self.meter.calls)
         result = agent.invoke({"messages": [{"role": "user", "content": content}]}, cfg)
+        if role != "main":  # the model calls this sub-agent run used of its limit, for router.stats()
+            used = sum(1 for r in self.meter.calls[n0:] if r.get("role") == role and "error" not in r)
+            self.router.note(role, name, calls_used=used, limit=calls)
         msgs = result.get("messages", [])
         text = msgs[-1].text if msgs and hasattr(msgs[-1], "text") else ""
         self.emit("agent_end", role=role, step=step, text=text)
@@ -371,6 +379,7 @@ class AgentLoopV2:
             f"time and at the end): {json.dumps(runs)}",
             f"Literature calls left before the next run: {lit}",
             f"On-demand skills that apply now: {', '.join(due) if due else 'none'}.",
+            *([f"Model use per role and model so far: {json.dumps(self.router.stats())}"] if self.track == "B3" else []),
             self.memory.text(),
         ])
 
@@ -393,6 +402,9 @@ class AgentLoopV2:
 
         def analyse_run(run):
             return loop._analyse(run)
+
+        def choose_model(role: Literal["researcher", "analyst", "critic"], model: str, reason: str) -> str:
+            return loop.router.choose(role, model, reason)
 
         @tool
         def show_state() -> str:
@@ -425,6 +437,12 @@ class AgentLoopV2:
                             "where the errors sit and the notes of this track, and returns observations, candidate "
                             "causes and an open question about the errors. It names no setting. Uses no training run."),
             show_state, inspect_errors, finish]
+        if self.track == "B3":  # B3 only (F1): the main agent sets the model of a sub-agent role
+            tools.append(StructuredTool.from_function(
+                choose_model, name="choose_model",
+                description=f"Set the model for the next calls of one sub-agent role: researcher, analyst or critic. "
+                            f"Allowed models: {', '.join(sorted(LADDER))}. Give the reason in one line. It goes into "
+                            "the log. Your own model stays the same for the whole track. Uses no training run."))
         if self.lit is not None:
             tools.insert(0, StructuredTool.from_function(
                 ask_researcher, name="ask_researcher", args_schema=ResearchQuestion,
