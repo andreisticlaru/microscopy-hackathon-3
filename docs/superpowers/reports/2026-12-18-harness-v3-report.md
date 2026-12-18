@@ -40,7 +40,7 @@ Tests on the final code state (`tests/test_agent.py test_card.py test_models.py 
 230 passed in 42.65s
 ```
 
-Full suite: `310 passed in 430.29s` on the same code as 182a236 (the build worktree, before the registry and the docs commits were added; those add `tests/test_registry.py`, 4 tests, which is in the run above).
+Full suite on the final code (the code of 53e377d; later commits change docs only): `314 passed in 346.33s (0:05:46)`.
 
 The baseline before this work was 110 passed.
 
