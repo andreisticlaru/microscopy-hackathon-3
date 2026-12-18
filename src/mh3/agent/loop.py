@@ -15,7 +15,7 @@ import threading
 import time
 
 from mh3._deps import append_row, read_rows
-from mh3.agent.card import Analysis, Critique, HypothesisCard, card_config, verdict
+from mh3.agent.card import AnalysisV1 as Analysis, Critique, HypothesisCard, card_config, verdict
 from mh3.agent.models import Router, UsageMeter, make_model
 from mh3.config import B0_CONFIG, KEEP_MAX_FRAC_MAE_WORSE_PP, KEEP_MIN_IOU_GAIN, SEARCH_SPACE, keep_change
 

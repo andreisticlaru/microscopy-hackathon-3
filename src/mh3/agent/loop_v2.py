@@ -36,7 +36,7 @@ from mh3._deps import append_row, read_rows
 from mh3.agent.card import Analysis, Critique, Findings, HypothesisCard, card_config, verdict
 from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_device, b0_mean, best_kept,
                             error_pattern, noise_band)
-from mh3.agent.memory import TrackMemory
+from mh3.agent.memory import QUOTES_ARE_DATA, TrackMemory
 from mh3.agent.models import Router, UsageMeter, make_model
 from mh3.agent.skills_wiring import check_skills, due_skills, load_manifest
 from mh3.agent.training_facts import expected_epochs, load_speed_table, training_curve
@@ -53,7 +53,8 @@ PHASE_QUESTION = (
     "questions without material words and error questions with them.")
 # the main session only: old tool output (paper text, findings) is cleared past 60k tokens; the notes stay in memory
 MAIN_MIDDLEWARE = [ContextEditingMiddleware(edits=[ClearToolUsesEdit(
-    trigger=60000, keep=3, clear_tool_inputs=False, exclude_tools=["run_experiment", "show_state"])])]
+    trigger=60000, keep=3, clear_tool_inputs=False, exclude_tools=["run_experiment", "show_state"],
+    placeholder="Cleared to save space. show_state has the notes of this track.")])]
 # the last message of an agent run that the call limit or the retry middleware ended
 LIMIT_TEXT, ERROR_TEXT = "Model call limits exceeded", "Model call failed after"
 SPEED_TABLE = "speed_table.json"  # scripts/speed_table.py, in the platform's folder next to its B0 summary
@@ -173,7 +174,7 @@ class AgentLoopV2:
     def _sub_failed(self, role, reason):
         self.router.failed(role)
         self.emit("agent_failed", role=role, reason=reason)
-        return f"{role} failed: {reason}. Nothing was stored. You can call the tool again or go on without it."
+        return f"{role} failed: {reason}. No answer was stored. You can call the tool again or go on without it."
 
     @staticmethod
     def _submit_tool(name, schema, holder, description):
@@ -242,33 +243,29 @@ class AgentLoopV2:
                                    "for word from that passage. Code checks every quote.")]
         text, error = self._sub_run("researcher", step, tools, self._researcher_prompt(question, kind), calls)
         left = f"Literature calls left: {self.lit.calls_left()}."
-        if "obj" not in holder:
-            reason = error or ("" if text.strip() else "it ended without findings and without text")
-            if reason:
-                return self._sub_failed("researcher", reason) + " " + left, None
-            self.router.succeeded("researcher")
-            return (f"The researcher gave no checked findings, so cite nothing from this reply. Its reply:\n{text}\n"
-                    f"{left}"), None
+        if "obj" not in holder:  # none of its text goes to the main agent: only checked findings do
+            reason = error or ("it gave no findings" if text.strip() else "it ended without findings and without text")
+            return self._sub_failed("researcher", reason) + " " + left, None
         self.router.succeeded("researcher")
         kept, dropped = [], []
         for c in holder["obj"].claims:
             ev = self.lit.check_evidence([{"passage": c.passage, "quote": c.quote, "supports": f"{kind} question",
-                                           "expect": c.claim}])
+                                           "expect": c.claim}], record=False)  # not a card's citation: not counted
             if ev.ok:
                 kept.append(c.model_dump())
                 self.memory.add("literature", t, {"tool": "quote", **c.model_dump()})
             else:
-                dropped.append(f"{c.passage}: {'; '.join(ev.problems)}")
+                dropped.append(f"{c.passage}: the quote was not found in that passage")  # never the paper's text
         findings = {"claims": kept, "open": list(holder["obj"].open), "failed_calls": counts["failed"]}
         self.emit("findings", findings=findings, dropped=dropped)
-        lines = ["Researcher findings. Each quote below passed the check against its passage."]
+        lines = ["Researcher findings. Each quote below passed the check against its passage.", QUOTES_ARE_DATA]
         lines += [f"- {c['passage']}: {c['claim']} Quote: {json.dumps(c['quote'], ensure_ascii=False)}" for c in kept]
         if not kept:
             lines.append("- No claim with a quote that passed the check.")
         if findings["open"]:
             lines += ["Open questions:", *(f"- {q}" for q in findings["open"])]
         if dropped:
-            lines += ["Dropped quotes (not stored, do not cite them):", *(f"- {d}" for d in dropped)]
+            lines += ["Dropped quotes (not stored):", *(f"- {d}" for d in dropped)]
         if counts["failed"]:
             lines.append(f"Literature calls that failed: {counts['failed']}.")
         lines.append(left)
@@ -387,6 +384,8 @@ class AgentLoopV2:
             return loop._run(HypothesisCard(**kw))
 
         def ask_researcher(question, kind):
+            if loop.lit.calls_left() <= 0:
+                return "No literature calls left before the next run."
             loop.emit("step", step="research")
             text, _ = loop._research(question, kind)
             loop.emit("step", step="propose")
@@ -431,7 +430,8 @@ class AgentLoopV2:
                 ask_researcher, name="ask_researcher", args_schema=ResearchQuestion,
                 description="Ask the researcher one literature question. It searches and reads papers with the "
                             "literature calls left before the next run and returns claims with passage ids and "
-                            "quotes that code has checked. Only these passages can be cited in a card."))
+                            "quotes that code has checked. Passages it read can be cited in a card. Code checks "
+                            "every quote word for word."))
         return tools
 
     def _critique(self, card, epochs_line):
@@ -445,6 +445,10 @@ class AgentLoopV2:
             self.router.failed("critic")
             self.emit("agent_failed", role="critic", reason=error or "it ended without calling submit_review")
         return holder.get("obj")
+
+    def _note_decision(self, row):
+        self.memory.add("decision", row["try"], {"change": row.get("change"), "decision": row.get("decision"),
+                                                 "reason": row.get("decision_reason")})
 
     def _reject(self, problems):
         self.rejected.append(problems)
@@ -494,9 +498,7 @@ class AgentLoopV2:
         row["expected_epochs"] = expected_epochs(config, self.speed_table)
         self.rows.append(row)
         append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier runs
-        # after the logbook row: a crash in between leaves no decision for a run the rerun will repeat
-        self.memory.add("decision", row["try"], {"change": row["change"], "decision": row["decision"],
-                                                 "reason": row["decision_reason"]})
+        self._note_decision(row)  # after the logbook row; run_track writes it on resume if a crash came between
         self.log(f"[{self.track}] run {row['try']}: {row['status']} {row['decision']} ({row['decision_reason']}); "
                  f"LLM ${row['llm']['cost_usd']:.3f}")
         self.emit("try_end", attempt=row["try"], status=row["status"], decision=row["decision"], llm=row["llm"],
@@ -662,6 +664,10 @@ class AgentLoopV2:
 
     def run_track(self):
         self.rows = read_rows(self.track, self.results_dir)
+        noted = {e["try"] for e in self.memory.entries("decision")}
+        for row in self.rows:  # a crash between a logbook row and its decision entry: write the decision now
+            if row.get("try") not in noted:
+                self._note_decision(row)
         self.finished, self.revised, self.critiques, self.rejected, self.analyses = None, False, [], [], []
         self.calls0, self.routes0, self.t0 = 0, 0, time.perf_counter()
         self.emit("track_start", track=self.track, tries=self.tries, done=len(self.rows), b0_summary=self.summary_path,

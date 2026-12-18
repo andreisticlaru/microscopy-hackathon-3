@@ -232,16 +232,18 @@ class LiteratureSession:
 
     # ------------------------------------------------------------------ evidence (called by the agent loop)
 
-    def check_evidence(self, items, try_number: int | None = None) -> EvidenceResult:
+    def check_evidence(self, items, try_number: int | None = None, record: bool = True) -> EvidenceResult:
         """Check a proposal's evidence list. Items are dicts:
         {"passage": "W123/P12", "quote": "...", "supports": "loss", "expect": "...",
          "metric": "iou_martensite" (optional), "direction": "up" | "down" (optional)}
-        or "own reasoning". An empty list is fine (the proposal cites nothing)."""
+        or "own reasoning". An empty list is fine (the proposal cites nothing).
+        record=False checks only: nothing goes to the evidence file or the try's counts (the researcher's checks)."""
         tn = self.try_number if try_number is None else try_number
+        log = self._log_evidence if record else (lambda row: None)
         problems, citations, warnings = [], [], []
         for i, item in enumerate(items or [], 1):
             if is_own_reasoning(item):
-                self._log_evidence({"item": i, "status": "own_reasoning", "try": tn})
+                log({"item": i, "status": "own_reasoning", "try": tn})
                 continue
             if not isinstance(item, dict):
                 problems.append(f"item {i}: must be an object with passage and quote, or \"own reasoning\"")
@@ -249,7 +251,7 @@ class LiteratureSession:
             reason = self._check_one(item)
             if reason:
                 problems.append(f"item {i} ({item.get('passage')}): {reason}")
-                self._log_evidence({"item": i, "status": "rejected", "try": tn, "reason": reason, **_short(item)})
+                log({"item": i, "status": "rejected", "try": tn, "reason": reason, **_short(item)})
                 continue
             served = self.served[item["passage"].strip()]
             cite = {**_short(item), "paper": served["paper"], "section": served["section"], "page": served["page"]}
@@ -258,7 +260,7 @@ class LiteratureSession:
                 cite["warning"] = warn
                 warnings.append(f"item {i} ({item.get('passage')}): {warn}")
             citations.append(cite)
-            self._log_evidence({"item": i, "status": "accepted", "try": tn, **cite})
+            log({"item": i, "status": "accepted", "try": tn, **cite})
         return EvidenceResult(not problems, problems, citations, warnings)
 
     def record_outcome(self, try_number: int, before: dict, after: dict,

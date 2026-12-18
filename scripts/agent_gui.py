@@ -97,7 +97,7 @@ def demo_factory():
             think = "Compare against the noise band first, then look at where the errors sit."
             msgs = [tc("submit_analysis", {"observations": ["change vs reference is shown in the verdict"],
                                            "candidate_causes": ["the changed setting", "seed noise"],
-                                           "open_question": "do the errors sit at the boundary pixels?"})]
+                                           "next_question": "does the effect hold at the boundary pixels?"})]
             final = "Analysis submitted."
         return Demo(messages=iter(msgs + [AIMessage(content=final)]), thinking=think, callbacks=[meter], streaming=True,
                     metadata={"mh3_role": role, "ls_model_name": name})

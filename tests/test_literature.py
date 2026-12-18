@@ -671,6 +671,18 @@ class Phase(Base):
         lit2.start_try(3)
         self.assertTrue(lit2.check_evidence([item]).ok)
 
+    def test_check_without_record_counts_nothing(self):
+        """The researcher's own quote checks (record=False) leave no trace in the evidence file and its counts."""
+        self.lit.read_paper("openalex:W1", "zebra loss learning rate")
+        pid = next(k for k, v in self.lit.served.items() if "zebra loss and a learning rate" in v["text"])
+        item = {"passage": pid, "quote": "The network was trained with the zebra loss and a learning rate of 0.001",
+                "supports": "method question", "expect": "a claim"}
+        self.assertTrue(self.lit.check_evidence([item], record=False).ok)
+        self.assertFalse(self.lit.evidence_path.exists())
+        self.assertEqual(self.lit.try_summary(1)["quotes_accepted"], 0)
+        self.assertTrue(self.lit.check_evidence([dict(item, supports="lr")]).ok)  # the card cites it once
+        self.assertEqual(self.lit.try_summary(1)["quotes_accepted"], 1)
+
     def test_phase_failed_calls_counted(self):
         """Literature down during the phase (plan Review Focus 5): failed calls use the budget and are counted."""
         self.fake.fail = {"api.openalex.org", "content.openalex.org", "export.arxiv.org", "api.crossref.org"}

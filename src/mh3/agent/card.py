@@ -44,7 +44,15 @@ class Critique(BaseModel):
     issues: list[str] = Field(default_factory=list, description="method problems only; empty for go")
 
 
+class AnalysisV1(BaseModel):
+    """The analyst's answer in loop v1 (loop.py), unchanged so v1.x reproduces its runs."""
+    observations: list[str] = Field(description="what the numbers show, each with the number it rests on")
+    candidate_causes: list[str] = Field(description="ranked; each with evidence for and against")
+    next_question: str = Field(description="the open question the next try should answer")
+
+
 class Analysis(BaseModel):
+    """The analyst's answer in loop v2: errors, not settings (E4)."""
     observations: list[str] = Field(description="what the numbers show, each with the number it rests on")
     candidate_causes: list[str] = Field(description="ranked; each with evidence for and against")
     open_question: str = Field(description="the open question about the errors; name no setting")
