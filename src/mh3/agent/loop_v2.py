@@ -566,25 +566,26 @@ class AgentLoopV2:
             self.emit("step", step="propose")
             return (f"{dropped_text}The reviewer failed: {error or 'it gave no valid review'}. No run used. "
                     "Call run_experiment again.")
-        data = {**review.model_dump(), "choice": index[review.choice] if review.choice >= 0 else -1,
+        data = {**review.model_dump(), "choice": index[review.choice] if review.choice >= 0 else -1, "ran": index[max(review.choice, 0)],
                 "shown": index}
         self._note_review(data)
         lines = "\n".join(f"For your card {index[j]}, {line}" for j, (_, line) in enumerate(shown))
-        if review.verdict == "revise" and (not self.revised or review.choice < 0):
+        if review.verdict == "revise" and not self.revised:
             self.router.note("critic", rejected_cards=1)
             self.revised = True  # one revision per run; after that the run goes ahead with the card it picked
             self.emit("step", step="propose")
             return (f"{dropped_text}{seen_as}The reviewer asked for a revision (no run used):\n- "
                     + "\n- ".join(review.issues or ["no issue given"])
                     + f"\nReason: {review.ranking_reason}\n{lines}")
-        _, card, change, config, citations = valid[review.choice]
-        epochs_line = shown[review.choice][1]
+        pick = max(review.choice, 0)  # a second revise with no card chosen: the run goes ahead with card 0
+        _, card, change, config, citations = valid[pick]
+        epochs_line = shown[pick][1]
         ideas = list(dict.fromkeys(idea for c in card_set.cards for idea in c.outside_menu))
 
         row = self._train(len(self.rows) + 1, card, change, config, citations, ref, best)
         row["expected_epochs"] = expected_epochs(config, self.speed_table)
         # E1: every card of the set, the index of the card that ran and the review that picked it
-        row.update(card_set=card_set.model_dump(), chosen=data["choice"], review=data, outside_menu=ideas)
+        row.update(card_set=card_set.model_dump(), chosen=data["ran"], review=data, outside_menu=ideas)
         self.rows.append(row)
         append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier runs
         self._note_decision(row)  # after the logbook row; run_track writes it on resume if a crash came between
@@ -597,7 +598,7 @@ class AgentLoopV2:
         if self.lit is not None and len(self.rows) < self.tries:
             self.lit.start_try(len(self.rows) + 1)  # a fresh 4 literature calls before the next run
         self.emit("step", step="propose")
-        out = {"headline": self._headline(row, ref, best), "ran_card": data["choice"],
+        out = {"headline": self._headline(row, ref, best), "ran_card": data["ran"],
                "review": {k: data[k] for k in ("verdict", "issues", "ranking_reason")},
                "before_the_run": epochs_line}
         if dropped:  # the critic's card numbers count only the cards left: original index -> shown index

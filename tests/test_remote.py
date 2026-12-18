@@ -22,6 +22,9 @@ def fake_train(config, track, seed=0, results_dir=None, **kw):
             time.sleep(0.4)
     with open(os.path.join(run_dir, "train_meta.json"), "w") as fh:
         json.dump({"epochs": 3, "gpu_seconds": 1.0}, fh)
+    os.makedirs(os.path.join(run_dir, "error_maps_val"))
+    with open(os.path.join(run_dir, "error_maps_val", "f0.png"), "wb") as fh:
+        fh.write(b"\x89PNG fake bytes")
     val = {"iou_martensite": 0.81, "frac_mae_pp": 1.3, "per_image": [{"id": "f0", "iou_martensite": 0.8, "frac_pred": 0.3, "frac_gt": 0.31}]}
     return RunResult(run_id, "ok", val, 1.0, 1.2, None, run_dir)
 
@@ -42,6 +45,7 @@ def test_remote_run_mirrors_log_and_files(worker, tmp_path):
     assert res.run_dir == os.path.join(laptop, "runs", res.run_id)
     assert open(os.path.join(res.run_dir, "train.log")).read().count("epoch") == 3  # whole log, no duplicates
     assert json.load(open(os.path.join(res.run_dir, "train_meta.json")))["epochs"] == 3
+    assert open(os.path.join(res.run_dir, "error_maps_val", "f0.png"), "rb").read() == b"\x89PNG fake bytes"  # maps travel back
     res2 = remote.remote_runner({}, "B2", results_dir=laptop, poll_s=0.1)
     assert res2.run_dir != res.run_dir and len(os.listdir(os.path.join(laptop, "runs"))) == 2  # never overwritten
 

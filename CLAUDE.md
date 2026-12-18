@@ -216,7 +216,7 @@ python scripts/make_figures.py      # writes figures/
   - **Budget:** 4 tries per track, 8 minutes of training per try (as B0).
   - **Failed runs:** a crash or a run over 15 minutes counts as a try.
   - **Keep rule:** as in `keep_change()` in `src/mh3/config.py`: +0.005 martensite IoU, martensite fraction error at most 0.5 pp worse. The first try is compared with the B0 mean, later tries with the best kept one. B0 seed noise on split_v2 is ±0.002.
-  - **Literature:** only Nick's tool (`src/mh3/literature`), at most 4 calls per try, the same for every track (R9). The dataset paper is hidden from it.
+  - **Literature:** only Nick's tool (`src/mh3/literature`), at most 4 calls per try, the same for every track (R9). The dataset paper is hidden from it. **v3.0.0 adds a research phase before try 1 with its own 12 calls per track** (agreed by Andrei 18 Dec; the same for B2 and B3; the team must be told before the comparison run).
   - **Data:** `data/splits/split_v2.json` (overlapping fields kept together). `split_v1` is history only. B0 on split_v2: martensite IoU 0.803 ± 0.002.
   - **Where agents run:** on the TU Wien hub, from Andrei's account. Keys in `~/.mh3.env` with `MH3_ENV_FILE` pointing at it, never in the repo.
   - **Also decided earlier:** LangChain for every LLM call; one GPU job at a time.

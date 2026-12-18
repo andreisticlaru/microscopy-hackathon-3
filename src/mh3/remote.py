@@ -15,6 +15,7 @@ Standard library only.
 """
 
 import argparse
+import base64
 import dataclasses
 import glob
 import hmac
@@ -83,6 +84,9 @@ class Worker:
             out["files"] = {n: open(os.path.join(run_dir, n)).read() for n in
                             ("config.json", "job.json", "train_meta.json", "scores_val.json", "result.json")
                             if run_dir and os.path.exists(os.path.join(run_dir, n))}
+            # error maps are PNGs the analyst reads as images on the agent's machine, so they travel as base64
+            out["blobs"] = {os.path.relpath(f, run_dir).replace(os.sep, "/"): base64.b64encode(open(f, "rb").read()).decode()
+                            for f in glob.glob(os.path.join(run_dir, "error_maps_val", "*.png"))} if run_dir else {}
         return out
 
     def health(self):
@@ -200,6 +204,10 @@ def remote_runner(config, track, seed=0, idea="", sources=(), actor="human", res
         time.sleep(poll_s)
     r = st["result"]
     if local:
+        for rel, data in st.get("blobs", {}).items():
+            os.makedirs(os.path.join(local, os.path.dirname(rel)), exist_ok=True)
+            with open(os.path.join(local, rel), "wb") as fh:
+                fh.write(base64.b64decode(data))
         for name, text in st.get("files", {}).items():
             with open(os.path.join(local, name), "w", encoding="utf-8") as fh:
                 fh.write(text)
