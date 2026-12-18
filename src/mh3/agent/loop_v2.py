@@ -44,6 +44,7 @@ class AgentLoopV2:
         self.emit = tracer.emit if tracer else (lambda *a, **k: None)
         self.meter = UsageMeter()
         self.noise, self.b0 = noise_band(summary_path), b0_mean(summary_path)
+        self.summary_path = summary_path
         self.system = _read(BRIEFING)
         self.skills_dir = skills_dir
         self.skills_used, self.skills_missing = set(), set()
@@ -345,7 +346,7 @@ class AgentLoopV2:
         self.rows = read_rows(self.track, self.results_dir)
         self.finished, self.revised, self.critiques, self.rejected = None, False, [], []
         self.calls0, self.routes0, self.t0 = 0, 0, time.perf_counter()
-        self.emit("track_start", track=self.track, tries=self.tries, done=len(self.rows))
+        self.emit("track_start", track=self.track, tries=self.tries, done=len(self.rows), b0_summary=self.summary_path)
         if len(self.rows) < self.tries:
             if self.lit is not None:
                 self.lit.start_try(len(self.rows) + 1)

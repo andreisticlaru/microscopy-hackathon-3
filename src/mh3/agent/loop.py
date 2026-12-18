@@ -57,6 +57,23 @@ def b0_mean(summary_path=B0_SUMMARY):
     return {k: v["mean"] for k, v in s.items() if isinstance(v, dict) and "mean" in v}
 
 
+def b0_device(summary_path):
+    """The GPU the B0 runs trained on (scripts/summarize_track.py), or None for an old summary without it."""
+    try:
+        with open(summary_path) as fh:
+            return json.load(fh).get("device")
+    except OSError:
+        return None
+
+
+def check_platform(summary_path, device):
+    """Seed noise differs between GPUs, so B0's reference and band only hold on B0's own platform (B1).
+    Passes when either side is unknown."""
+    ref = b0_device(summary_path)
+    if ref and device and ref != device:
+        raise RuntimeError(f"B0 summary is from {ref}, this run trains on {device}: make a B0 on this platform first")
+
+
 def best_kept(rows):
     """Same rule as scripts/run_experiment.py."""
     kept = [r for r in rows if r.get("decision") == "keep" and r.get("val")]
@@ -118,6 +135,7 @@ class AgentLoop:
         self.emit = tracer.emit if tracer else (lambda *a, **k: None)
         self.meter = UsageMeter()
         self.noise, self.b0 = noise_band(summary_path), b0_mean(summary_path)
+        self.summary_path = summary_path
         self.system = _read(BRIEFING)
         self.skills_dir = skills_dir
         self.skills_used, self.skills_missing = set(), set()
@@ -252,7 +270,7 @@ class AgentLoop:
     def run_track(self):
         rows = read_rows(self.track, self.results_dir)
         analysis = rows[-1].get("analysis") if rows else None
-        self.emit("track_start", track=self.track, tries=self.tries, done=len(rows))
+        self.emit("track_start", track=self.track, tries=self.tries, done=len(rows), b0_summary=self.summary_path)
         for t in range(len(rows) + 1, self.tries + 1):
             row = self._one_try(t, rows, analysis)
             append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier tries
