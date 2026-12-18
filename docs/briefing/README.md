@@ -15,6 +15,9 @@ Status: **draft by Daniel, leakage-reviewed by Nick** (17 Dec: "the page itself 
 | 5 B0 | config and validation results, seed noise | T4, `results/split_v2/` (R5) |
 | 6 Logging | hypothesis, sources, result, decision, effort | R10, R14, R15 |
 
+**"What each option does" (end of section 4) is generated, never edit it by hand.** After a change to `train.py`, `config.py` or `results/<platform>/speed_table.json`, run `python scripts/menu_facts.py --platform split_v2 --write`: it rewrites the text between `<!-- menu-facts:start -->` and `<!-- menu-facts:end -->`.
+`tests/test_briefing.py` fails while the section is stale, and also if it ever contains a ranking or effect word ("better", "helps", "recommended", ...).
+
 ## Open team decisions (marked ⟦TEAM DECISION⟧ in the briefing)
 
 Nick's proposals are written into the briefing, marked as proposals. Once the team agrees, replace each marker by the plain rule.

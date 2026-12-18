@@ -527,13 +527,13 @@ class AfterReview(Base):
         self.assertIn("WARNING: OpenAlex marks this paper as retracted.", text)
         self.assertTrue(row["retracted"])
 
-    def test_arxiv_list_counts_half(self):
+    def test_half_weight_list_ranks_lower(self):
         mk = lambda pid, title, found: {"id": pid, "openalex": None, "doi": None, "arxiv": None, "title": title,
                                  "year": 2020, "venue": None, "cited_by": 0, "abstract": "", "has_grobid": False,
                                  "oa_version": None, "retracted": False, "found_by": [found]}
         a = mk("arxiv:1", "Counting grains in pictures", "arXiv")
         o = mk("openalex:W1", "Pictures: counting grains", "OpenAlex (words)")
-        ranked = self.lit._merge([([a], self.lit.s.arxiv_weight), ([o], 1.0)], "counting grains in pictures")
+        ranked = self.lit._merge([([a], 0.5), ([o], 1.0)], "counting grains in pictures")   # a list weighted 0.5
         self.assertEqual([r["id"] for r in ranked], ["openalex:W1", "arxiv:1"])
         ranked = self.lit._merge([([a], 1.0), ([o], 1.0)], "counting grains in pictures")
         self.assertEqual([r["id"] for r in ranked], ["arxiv:1", "openalex:W1"])   # same weight: list order decides
@@ -612,6 +612,249 @@ class Excluded(Base):
         self.assertIn("not available in this study", text)
         for word in ("dataset", "leak", "test", "excluded", "blocked", "nnu-net"):
             self.assertNotIn(word, text.lower())
+
+
+class Phase(Base):
+    """A named phase before try 1 (the research phase, plan Task 6) with its own call budget, logged as try 0."""
+
+    def test_phase_budget_is_separate(self):
+        self.lit.start_phase("research", 12)
+        self.assertEqual(self.lit.calls_left(), 12)
+        for i in range(12):
+            _, row = self.lit.search_papers(f"grains {i}", "why")
+            self.assertEqual(row["status"], "ok", i)
+        self.assertEqual(self.lit.calls_left(), 0)
+        text, row = self.lit.search_papers("one more", "why")
+        self.assertEqual(row["status"], "refused")
+        self.assertIn("Limit reached: 12 literature calls for the research phase. No call was made.", text)
+        self.lit.start_try(1)
+        self.assertEqual(self.lit.calls_left(), 4)
+        _, row = self.lit.search_papers("grains", "why")
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(self.lit.calls_left(), 3)
+
+    def test_phase_rows_logged_as_try_zero(self):
+        self.lit.start_phase("research", 12)
+        text, _ = self.lit.search_papers("grains", "why")
+        self.assertIn("Calls left in the research phase: 11.", text)  # a search says the phase, not "this try"
+        self.assertEqual(self.lit.calls_left(), 11)
+        text, _ = self.lit.read_paper("openalex:W1", "loss")
+        self.assertIn("Calls left in the research phase: 10.", text)
+        self.lit.start_try(1)
+        text, _ = self.lit.search_papers("grains", "why")
+        self.assertIn("Calls left in this try: 3.", text)
+        rows = self.rows()
+        self.assertEqual([(r["try"], r.get("phase")) for r in rows], [(0, "research"), (0, "research"), (1, None)])
+        self.assertNotIn("phase", rows[-1])           # rows of a normal try keep their old keys
+        phase = self.lit.try_summary(0)
+        self.assertEqual((phase["searches"], phase["papers_read"], phase["failed_calls"]), (1, 1, 0))
+        self.assertEqual(self.lit.try_summary(1)["searches"], 1)
+        self.assertEqual(self.lit.summary()["searches"], 2)
+        # a restart (new session on the same dir) gets a fresh phase budget; the log keeps the earlier calls
+        lit2 = self.session()
+        lit2.start_phase("research", 12)
+        self.assertEqual(lit2.calls_left(), 12)
+        self.assertEqual(lit2.try_summary(0)["searches"], 1)
+
+    def test_phase_passages_citable_in_later_tries(self):
+        self.lit.start_phase("research", 12)
+        self.lit.read_paper("openalex:W1", "zebra loss learning rate")
+        pid = next(k for k, v in self.lit.served.items() if "zebra loss and a learning rate" in v["text"])
+        self.assertEqual(self.lit.served[pid]["try"], 0)
+        item = {"passage": pid, "quote": "The network was trained with the zebra loss and a learning rate of 0.001",
+                "supports": "loss", "expect": "boundary score up"}
+        self.lit.start_try(1)
+        res = self.lit.check_evidence([item])
+        self.assertTrue(res.ok, res.problems)
+        self.assertEqual(self.lit.try_summary(1)["quotes_accepted"], 1)
+        lit2 = self.session()                          # after a restart, in a later try
+        lit2.start_try(3)
+        self.assertTrue(lit2.check_evidence([item]).ok)
+
+    def test_check_without_record_counts_nothing(self):
+        """The researcher's own quote checks (record=False) leave no trace in the evidence file and its counts."""
+        self.lit.read_paper("openalex:W1", "zebra loss learning rate")
+        pid = next(k for k, v in self.lit.served.items() if "zebra loss and a learning rate" in v["text"])
+        item = {"passage": pid, "quote": "The network was trained with the zebra loss and a learning rate of 0.001",
+                "supports": "method question", "expect": "a claim"}
+        self.assertTrue(self.lit.check_evidence([item], record=False).ok)
+        self.assertFalse(self.lit.evidence_path.exists())
+        self.assertEqual(self.lit.try_summary(1)["quotes_accepted"], 0)
+        self.assertTrue(self.lit.check_evidence([dict(item, supports="lr")]).ok)  # the card cites it once
+        self.assertEqual(self.lit.try_summary(1)["quotes_accepted"], 1)
+
+    def test_phase_failed_calls_counted(self):
+        """Literature down during the phase (plan Review Focus 5): failed calls use the budget and are counted."""
+        self.fake.fail = {"api.openalex.org", "content.openalex.org", "export.arxiv.org", "api.crossref.org"}
+        self.lit.start_phase("research", 3)
+        self.lit.search_papers("grains", "why")
+        self.lit.read_paper("openalex:W1", "loss")
+        text, row = self.lit.search_papers("grains again", "why")
+        self.assertEqual(row["status"], "error")
+        self.assertIn("This call still counts. Calls left in the research phase: 0.", text)
+        _, row = self.lit.search_papers("more", "why")
+        self.assertEqual(row["status"], "refused")
+        phase = self.lit.try_summary(0)
+        self.assertEqual((phase["failed_calls"], phase["refused_calls"]), (3, 1))
+        self.lit.start_try(1)
+        self.assertEqual(self.lit.calls_left(), 4)
+        self.assertEqual(self.lit.try_summary(1)["failed_calls"], 0)
+
+
+class ToolFixesV3(Base):
+    """Literature tool fixes of harness v3.0.0 (plan Task 13, D5)."""
+
+    def test_rank_section_weights(self):
+        """Same words, different sections: Results x1.3 first, Methods x0.8 last; the first figure caption counts as Abstract."""
+        s = self.lit.s
+        text = "The zebra loss was trained with a small learning rate for many epochs on grain pictures."
+        ps = [P.Passage("W1/P1", "1 Introduction", None, text),
+              P.Passage("W1/P2", "2 Methods", None, text),
+              P.Passage("W1/P3", "3 Results", None, text),
+              P.Passage("W1/P4", "3.1 Detail", None, text, parents=("3 Results",)),
+              P.Passage("W1/P5", "2.1 Dataset", None, text, parents=("2 Methods",))]
+        best, _ = P.rank(ps, "zebra loss learning rate epochs", s)
+        self.assertEqual([p.pid for p in best], ["W1/P3", "W1/P4", "W1/P1", "W1/P2", "W1/P5"])
+        first_fig = P.Passage("W1/P6", "Figure 1 caption", None, "Grains marked in colour.", "caption")
+        other_fig = P.Passage("W1/P7", "Figure 2 caption", None, "More grains.", "caption")
+        cases = [
+            (P.Passage("W1/P8", "Abstract", None, text, "abstract"), 1.3),
+            (P.Passage("W1/P9", "4 Discussion", None, text), 1.3),
+            (P.Passage("W1/P10", "5 Conclusions", None, text), 1.3),
+            (P.Passage("W1/P11", "Table 2", None, text, "table"), 1.3),
+            (P.Passage("W1/P12", "2 Materials and methods", None, text), 0.8),
+            (P.Passage("W1/P13", "2.3 Implementation details", None, text), 0.8),
+            (P.Passage("W1/P14", "2.2 Datasets", None, text), 0.8),
+            (P.Passage("W1/P15", "6 Stable training", None, text), 1.0),   # "table" inside a word does not count
+            (first_fig, 1.3), (other_fig, 1.0), (ps[0], 1.0), (ps[3], 1.3), (ps[4], 0.8),
+        ]
+        for p, want in cases:
+            self.assertAlmostEqual(P.section_weight(p, s, first_figure="W1/P6"), want, msg=p.section)
+        self.assertEqual(P.first_figure([ps[0], first_fig, other_fig]), "W1/P6")
+
+    def test_only_the_first_unlabeled_figure_counts_as_abstract(self):
+        """Figures without a label are all named "Figure caption": only the first one gets the Abstract weight."""
+        s = self.lit.s
+        figs = [P.Passage(f"W1/P{i}", "Figure caption", None, f"Grains marked in colour, picture {i}.", "caption")
+                for i in (1, 2, 3)]
+        table = P.Passage("W1/P0", "Table 1 caption", None, "Settings.", "caption")
+        first = P.first_figure([table] + figs)
+        self.assertEqual(first, "W1/P1")
+        self.assertEqual([P.section_weight(f, s, first) for f in figs], [1.3, 1.0, 1.0])
+        best, _ = P.rank(figs, "grains marked colour picture", s)
+        self.assertEqual(best[0].pid, "W1/P1")
+
+    def test_fallback_is_announced(self):
+        """Semantic search answers HTTP 429 every time: the reply's first line says the results come from keywords."""
+        fake = self.fake
+
+        def opener(req, timeout=None):
+            if "search.semantic" in req.full_url:
+                fake.urls.append(req.full_url)
+                raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+            return fake(req, timeout)
+
+        self.lit.net.opener = opener
+        text, row = self.lit.search_papers("counting grains", "why")
+        self.assertEqual(text.splitlines()[0],
+                         "Search by meaning was unavailable (HTTP 429); these results come from keyword search.")
+        self.assertIn("keyword search", text.splitlines()[0])
+        self.assertEqual(sum("search.semantic" in u for u in fake.urls), 1 + self.lit.s.semantic_retries)
+        self.assertEqual(row["status"], "ok")
+        text, _ = self.session(track="B2b").search_papers("counting grains", "why")
+        self.assertTrue(text.startswith("Search: "))      # no note when the search by meaning worked
+
+    def test_retry_after_honoured(self):
+        """HTTP 429 with Retry-After: 1, then 200: one sleep of 1 s, recorded and not slept."""
+        answers = [urllib.error.HTTPError("u", 429, "Too Many Requests", {"Retry-After": "1"}, None),
+                   FakeResponse(b"{}")]
+
+        def opener(req, timeout=None):
+            a = answers.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            return a
+
+        slept = []
+        s = Settings(results_dir=Path(self.tmp.name) / "r", cache_dir=Path(self.tmp.name) / "c")
+        s.pause_s = {}
+        reply = Net(s, opener=opener, sleep=slept.append).get("https://api.openalex.org/works?search=x", use_cache=False)
+        self.assertEqual(reply.status, 200)
+        self.assertEqual(slept, [1.0])
+
+    def test_429_backoff_without_retry_after(self):
+        """No Retry-After: wait 2 s, then 6 s; a Retry-After of 20 s (the cap) is honoured."""
+        def run(answers, retries=None):
+            def opener(req, timeout=None):
+                a = answers.pop(0)
+                if isinstance(a, Exception):
+                    raise a
+                return a
+            slept = []
+            s = Settings(results_dir=Path(self.tmp.name) / "r", cache_dir=Path(self.tmp.name) / "c")
+            s.pause_s = {}
+            Net(s, opener=opener, sleep=slept.append).get("https://api.openalex.org/works?search=x",
+                                                          use_cache=False, retries=retries)
+            return slept
+
+        busy = lambda h=None: urllib.error.HTTPError("u", 429, "Too Many Requests", h or {}, None)
+        self.assertEqual(run([busy(), busy(), FakeResponse(b"{}")]), [2, 6])
+        self.assertEqual(run([busy({"Retry-After": "20"}), FakeResponse(b"{}")]), [20])   # at the cap: honoured
+        self.assertEqual(run([busy(), busy(), busy(), FakeResponse(b"{}")], retries=3), [2, 6, 6])
+        self.assertEqual(Settings().semantic_retries, 3)
+
+    def test_long_retry_after_gives_up_at_once(self):
+        """Retry-After above the cap (e.g. daily credits used up): no sleep, one request, SourceError with 429."""
+        asked, slept = [], []
+
+        def opener(req, timeout=None):
+            asked.append(req.full_url)
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {"Retry-After": "3600"}, None)
+
+        s = Settings(results_dir=Path(self.tmp.name) / "r", cache_dir=Path(self.tmp.name) / "c")
+        s.pause_s = {}
+        with self.assertRaises(SourceError) as cm:
+            Net(s, opener=opener, sleep=slept.append).get("https://api.openalex.org/works?search=x",
+                                                          use_cache=False, retries=3)
+        self.assertEqual(cm.exception.status, 429)
+        self.assertEqual((len(asked), slept), (1, []))
+
+    def test_lost_marks_note_not_citable(self):
+        """The tool's note inside a table passage is not paper text: it cannot be quoted."""
+        rows = "Flip | Crop | mIoU ; | | 80.1 ; | | 81.4"
+        caption = "Ablation of the training tricks. A check mark means the trick was used."
+        text = f"{caption} {P.LOST_MARKS} {rows}"
+        rec = {"id": "openalex:W8", "doi": "10.1/h", "title": "t", "year": 2020, "venue": None}
+        self.lit._remember(P.Passage("W8/P9", "Table 1", None, text, "table"), rec)
+        item = lambda q: {"passage": "W8/P9", "quote": q, "supports": "augment", "expect": "score up"}
+        res = self.lit.check_evidence([item("check marks were lost in extraction: which row has which setting is unknown")])
+        self.assertFalse(res.ok)
+        self.assertEqual(res.citations, [])
+        res = self.lit.check_evidence([item(f"{caption} Flip | Crop | mIoU")])
+        self.assertTrue(res.ok, res.problems)
+        self.assertEqual(self.lit.served["W8/P9"]["text"], text)     # stored text keeps the note
+
+    def test_lost_checkmarks_noted(self):
+        note = "check marks were lost in extraction: which row has which setting is unknown"
+        tei = """<?xml version="1.0" encoding="UTF-8"?>
+<TEI xmlns="http://www.tei-c.org/ns/1.0"><text><body>
+<div><head n="1.">Results</head><p><s>Some words.</s></p></div>
+<figure type="table"><head>Table 1</head><figDesc>Ablation. A check mark means the trick was used.</figDesc>
+<table><row><cell>Flip</cell><cell>Crop</cell><cell>mIoU</cell></row><row><cell></cell><cell></cell><cell>80.1</cell></row>
+<row><cell></cell><cell></cell><cell>81.4</cell></row></table></figure>
+<figure type="table"><head>Table 2</head><figDesc>Training settings used for every run.</figDesc>
+<table><row><cell>Optimizer</cell><cell></cell></row><row><cell>Adam</cell><cell>0.001</cell></row></table></figure>
+</body></text></TEI>""".encode("utf-8")
+        items, _ = P.from_tei(tei)
+        tables = {it[0]: it[1] for it in items if it[2] == "table"}
+        self.assertIn(note, tables["Table 1"])
+        self.assertIn("80.1", tables["Table 1"])
+        self.assertTrue(tables["Table 1"].startswith("Ablation. A check mark means the trick was used."))
+        self.assertNotIn(note, tables["Table 2"])           # no check marks named in the caption
+
+    def test_arxiv_full_weight(self):
+        self.assertEqual(Settings().arxiv_weight, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -465,7 +465,7 @@ function handle(ev){
     v.innerHTML = `<span class="big" style="color:${dec === "keep" ? "var(--ok)" : "var(--warn)"}">${dec}</span><span class="kv"><span>prediction</span><b></b><span>rule</span><b></b></span>`;
     const bs = v.querySelectorAll("b"); bs[0].textContent = ev.verdict ? `${ev.verdict.verdict} (Δ ${ev.verdict.delta}, noise ±${ev.verdict.noise_band})` : "—"; bs[1].textContent = ev.reason;
     push(v); if (cur) { cur.lastChild.className = "badge " + dec; cur.lastChild.textContent = dec; } break; }
-  case "analysis": if (ev.analysis) sys("next question: " + ev.analysis.next_question); break;
+  case "analysis": if (ev.analysis) sys("open question: " + (ev.analysis.open_question ?? ev.analysis.next_question)); break;
   case "try_end": $("#triesCount").textContent = `${ev.attempt} / ${S.total}`; if (ev.status !== "ok" && cur) { cur.lastChild.className = "badge failed"; cur.lastChild.textContent = "failed"; }
     document.querySelectorAll("#pipe li").forEach(li => { li.classList.remove("on"); li.classList.add("done"); li.querySelector(".ic").textContent = "✓"; }); break;
   case "track_end": sys(ev.best ? `best kept: try ${ev.best.try} · IoU ${ev.best.val.iou_martensite.toFixed(3)}` : "nothing beat the reference"); break;

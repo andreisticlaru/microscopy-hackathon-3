@@ -35,6 +35,11 @@ from mh3.config import FIXED, validate_config
 # normalise with the mean/std of the ImageNet RGB statistics.
 MEAN, STD = 0.449, 0.226
 
+# Loss constants, module level so scripts/menu_facts.py can state them in the briefing.
+FERRITE_WEIGHT = 1.0  # class weight of ferrite; martensite gets cfg["martensite_weight"]
+FOCAL_GAMMA = 2.0  # focal term: (1 - p_true) ** gamma times the weighted cross entropy
+DICE_WEIGHT = 1.0  # "ce+dice" and "focal+dice" add DICE_WEIGHT times the Dice loss
+
 
 def seed_everything(seed):
     random.seed(seed)
@@ -88,13 +93,13 @@ def build_model(cfg, pretrained):
 
 
 def build_loss(cfg, device):
-    weight = torch.tensor([1.0, float(cfg["martensite_weight"])], device=device)
+    weight = torch.tensor([FERRITE_WEIGHT, float(cfg["martensite_weight"])], device=device)
     dice = smp.losses.DiceLoss(mode="multiclass", ignore_index=IGNORE, from_logits=True)
 
     def ce(logits, y):
         return F.cross_entropy(logits, y, weight=weight, ignore_index=IGNORE)
 
-    def focal(logits, y, gamma=2.0):
+    def focal(logits, y, gamma=FOCAL_GAMMA):
         valid = y != IGNORE
         if not valid.any():
             return logits.sum() * 0
@@ -104,8 +109,8 @@ def build_loss(cfg, device):
 
     return {
         "ce": ce,
-        "ce+dice": lambda lo, y: ce(lo, y) + dice(lo, y),
-        "focal+dice": lambda lo, y: focal(lo, y) + dice(lo, y),
+        "ce+dice": lambda lo, y: ce(lo, y) + DICE_WEIGHT * dice(lo, y),
+        "focal+dice": lambda lo, y: focal(lo, y) + DICE_WEIGHT * dice(lo, y),
     }[cfg["loss"]]
 
 

@@ -44,8 +44,15 @@ def _text_of(el) -> str:
     return _clean("".join(el.itertext()))
 
 
+LOST_MARKS = "[Note from the literature tool: check marks were lost in extraction: which row has which setting is unknown.]"
+_CHECK_MARK = re.compile(r"check[\s-]?marks?|\u2713|\u2714", re.I)
+
+
 def from_tei(xml: bytes) -> tuple[list[tuple[str, str, str]], list[str]]:
-    """GROBID TEI (OpenAlex structured copy) -> [(section, text, kind)], section names in order."""
+    """GROBID TEI (OpenAlex structured copy) -> [(section, text, kind)], section names in order.
+
+    A table whose caption names check marks and which has empty cells lost its marks (GROBID keeps text only):
+    its text gets LOST_MARKS after the caption, so nobody reads an empty cell as "not used"."""
     root = ET.fromstring(xml)
     out, sections = [], []
     abstract = root.find(f".//{TEI}profileDesc/{TEI}abstract")
@@ -67,13 +74,18 @@ def from_tei(xml: bytes) -> tuple[list[tuple[str, str, str]], list[str]]:
             head = fig.find(TEI + "head")
             desc = fig.find(TEI + "figDesc")
             label = _clean("".join(head.itertext())).rstrip(" .,") if head is not None else ""
-            rows = [" | ".join(_clean("".join(c.itertext())) for c in r.iter(TEI + "cell")) for r in fig.iter(TEI + "row")]
-            rows = [r for r in rows if r.replace("|", "").strip()]
+            cells = [[_clean("".join(c.itertext())) for c in r.iter(TEI + "cell")] for r in fig.iter(TEI + "row")]
+            cells = [r for r in cells if any(r)]
+            rows = [" | ".join(r) for r in cells]
             if fig.get("type") == "table" and rows:
                 # a table: its caption plus its cells, row by row (cells joined by " | ", rows by " ; ")
                 name = label or "Table"
                 caption = _text_of(desc) if desc is not None else ""
-                out.append((name, (caption + " " if caption else "") + " ; ".join(rows), "table"))
+                width = max(len(r) for r in cells)
+                lost = (_CHECK_MARK.search(label + " " + caption)
+                        and any(len(r) < width or not all(r) for r in cells))
+                head = " ".join(x for x in (caption, LOST_MARKS if lost else "") if x)
+                out.append((name, (head + " " if head else "") + " ; ".join(rows), "table"))
                 if name not in sections:
                     sections.append(name)
             elif desc is not None and _text_of(desc):
@@ -296,9 +308,35 @@ def section_list(sections: list[str], max_chars: int = 70) -> list[str]:
     return out
 
 
+def first_figure(passages: list[Passage]) -> str | None:
+    """Passage id of the first figure caption in reading order (table captions do not count). An id, not a
+    section name: figures without a label all share the name "Figure caption"."""
+    return next((p.pid for p in passages
+                 if p.kind == "caption" and not re.match(r"^tables?\b", p.section, re.I)), None)
+
+
+def section_weight(p: Passage, settings: Settings, first_figure: str | None = None) -> float:
+    """Weight of a passage's section (settings.section_weight). The passage's own section decides; if its
+    name matches no entry, the nearest enclosing section does. A name matches an entry when one of its words
+    starts with it ("Results", "Methodology"), so "Stable" is not a table. If one name matches several
+    entries, the highest weight counts. An abstract or a table counts by its kind, the caption of the first
+    figure (``first_figure``: its passage id) as Abstract."""
+    w = settings.section_weight
+    if p.kind in ("abstract", "table") and p.kind in w:
+        return w[p.kind]
+    if first_figure is not None and p.kind == "caption" and p.pid == first_figure and "abstract" in w:
+        return w["abstract"]
+    for name in (p.section,) + tuple(reversed(p.parents)):
+        low = (name or "").lower()
+        found = [v for k, v in w.items() if re.search(r"\b" + re.escape(k), low)]
+        if found:
+            return max(found)
+    return 1.0
+
+
 def rank(passages: list[Passage], question: str, settings: Settings, section: str | None = None,
          k1: float = 1.5, b: float = 0.75) -> tuple[list[Passage], str]:
-    """Best passages for the question (BM25 x section bonus). Returns (passages, note for the model)."""
+    """Best passages for the question (BM25 x section weight). Returns (passages, note for the model)."""
     note = ""
     pool = passages
     if section:
@@ -307,7 +345,7 @@ def rank(passages: list[Passage], question: str, settings: Settings, section: st
         if not pool:
             pool, note = passages, f'No section matches "{section}", so the whole paper was searched.'
     q = tokens(question or "")
-    docs = [tokens(p.section + " " + p.text) for p in pool]
+    docs = [tokens(p.section + " " + p.text.replace(LOST_MARKS, "")) for p in pool]   # the tool's note is no evidence
     if not pool:
         return [], note
     if not q:
@@ -315,6 +353,7 @@ def rank(passages: list[Passage], question: str, settings: Settings, section: st
     avg = sum(len(d) for d in docs) / len(docs) or 1.0
     df = Counter(w for d in docs for w in set(d))
     n = len(docs)
+    fig1 = first_figure(passages)
     scored = []
     for p, d in zip(pool, docs):
         tf = Counter(d)
@@ -323,9 +362,7 @@ def rank(passages: list[Passage], question: str, settings: Settings, section: st
             if w in tf:
                 idf = math.log(1 + (n - df[w] + 0.5) / (df[w] + 0.5))
                 score += idf * tf[w] * (k1 + 1) / (tf[w] + k1 * (1 - b + b * len(d) / avg))
-        names = " ".join((p.section,) + p.parents).lower()
-        bonus = max([v for k, v in settings.section_bonus.items() if k in names] or [1.0])
-        scored.append((score * bonus, p))
+        scored.append((score * section_weight(p, settings, fig1), p))
     order = sorted(range(len(scored)), key=lambda i: (-scored[i][0], i))
     best = [scored[i][1] for i in order if scored[i][0] > 0][: settings.passages_per_read]
     if not best:

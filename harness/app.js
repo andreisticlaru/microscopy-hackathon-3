@@ -163,7 +163,7 @@ function hyp(c, cls = "") {
 function analysisBlock(a) {
   if (!a) return `<div class="note">no analysis</div>`;
   const list = x => Array.isArray(x) ? `<ul>${x.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : `<p>${esc(x)}</p>`;
-  return `<div class="text"><b class="dim mono" style="font-size:11px">OBSERVATIONS</b>${list(a.observations)}<b class="dim mono" style="font-size:11px">CANDIDATE CAUSES</b>${list(a.candidate_causes)}<b class="dim mono" style="font-size:11px">NEXT QUESTION</b><p style="margin:4px 0 0">${esc(a.next_question)}</p></div>`;
+  return `<div class="text"><b class="dim mono" style="font-size:11px">OBSERVATIONS</b>${list(a.observations)}<b class="dim mono" style="font-size:11px">CANDIDATE CAUSES</b>${list(a.candidate_causes)}<b class="dim mono" style="font-size:11px">OPEN QUESTION</b><p style="margin:4px 0 0">${esc(a.open_question ?? a.next_question)}</p></div>`;
 }
 function viewRun(id) {
   const run = R.runs[id]; if (!run) return viewRuns();

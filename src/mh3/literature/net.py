@@ -19,7 +19,13 @@ from .settings import ALLOWED_HOSTS, KEY_NAMES, USER_AGENT, Settings
 
 
 class SourceError(Exception):
-    """A source did not answer, refused, or answered with something we cannot use."""
+    """A source did not answer, refused, or answered with something we cannot use.
+
+    ``status`` is the HTTP status code when the source refused with one (e.g. 429), else None."""
+
+    def __init__(self, *args, status: int | None = None):
+        super().__init__(*args)
+        self.status = status
 
 
 @dataclass
@@ -95,7 +101,9 @@ class Net:
         self._last: dict[str, float] = {}
         self.contacted: list[str] = []   # hosts actually contacted (tests check it)
 
-    def get(self, url: str, max_bytes: int = 40 * 1024 * 1024, use_cache: bool = True) -> Reply:
+    def get(self, url: str, max_bytes: int = 40 * 1024 * 1024, use_cache: bool = True,
+            retries: int | None = None) -> Reply:
+        """``retries`` overrides ``settings.retries`` for this call (the search by meaning asks more often)."""
         source = host_source(url)
         path = Path(self.s.cache_dir) / "http" / (_cache_key(url) + ".json")
         if use_cache and path.exists():
@@ -104,7 +112,7 @@ class Net:
             return Reply(body, meta["status"], source, True)
         if self.s.replay:
             raise SourceError("not in the replay cache (replay mode makes no network calls)")
-        reply = self._fetch(url, source, max_bytes)
+        reply = self._fetch(url, source, max_bytes, self.s.retries if retries is None else retries)
         if use_cache and reply.status == 200:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.with_suffix(".bin").write_bytes(reply.body)
@@ -112,9 +120,22 @@ class Net:
                                         "time": time.strftime("%Y-%m-%dT%H:%M:%S")}), encoding="utf-8")
         return reply
 
-    def _fetch(self, url: str, source: str, max_bytes: int) -> Reply:
+    def _wait_before_retry(self, attempt: int, retry_after: str | None) -> float | None:
+        """Seconds to wait after a refused attempt: the server's Retry-After, else 2 s, then 6 s.
+        None when the server asks for longer than max_retry_after_s (e.g. the day's credits are used up):
+        then waiting does not help, so the request gives up at once and the caller can fall back."""
+        try:
+            asked = float(retry_after) if retry_after is not None else None
+        except ValueError:  # an HTTP date instead of seconds: use our own waits
+            asked = None
+        if asked is not None and asked >= 0:
+            return asked if asked <= self.s.max_retry_after_s else None
+        waits = self.s.retry_waits_s
+        return float(waits[min(attempt, len(waits) - 1)])
+
+    def _fetch(self, url: str, source: str, max_bytes: int, retries: int) -> Reply:
         last_error = "no answer"
-        for attempt in range(self.s.retries + 1):
+        for attempt in range(retries + 1):
             wait = self.s.pause_s.get(source, 0) - (time.monotonic() - self._last.get(source, -1e9))
             if wait > 0:
                 self.sleep(wait)
@@ -135,16 +156,18 @@ class Net:
             except urllib.error.HTTPError as e:
                 last_error = f"HTTP {e.code} from {source}"
                 e.close()
-                if e.code in (429, 500, 502, 503, 504) and attempt < self.s.retries:
+                if e.code in (429, 500, 502, 503, 504) and attempt < retries:
                     retry_after = e.headers.get("Retry-After") if e.headers else None
-                    self.sleep(min(float(retry_after), 20) if retry_after and retry_after.isdigit() else 2 * (attempt + 1))
-                    continue
-                raise SourceError(last_error) from None
+                    wait = self._wait_before_retry(attempt, retry_after)
+                    if wait is not None:
+                        self.sleep(wait)
+                        continue
+                raise SourceError(last_error, status=e.code) from None
             except SourceError:
                 raise
             except (urllib.error.URLError, TimeoutError, OSError) as e:
                 last_error = f"no answer from {source}: {scrub(str(getattr(e, 'reason', e)))}"
-                if attempt < self.s.retries:
+                if attempt < retries:
                     self.sleep(2 * (attempt + 1))
                     continue
         raise SourceError(last_error)

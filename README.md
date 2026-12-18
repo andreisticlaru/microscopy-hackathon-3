@@ -23,6 +23,8 @@ Shared reference for our team of 4 (Group 6). Source: https://kaliningroup.githu
 | [docs/prizes.md](docs/prizes.md) | All sponsor prizes |
 | [docs/after-hackathon.md](docs/after-hackathon.md) | Papers, running code on real microscopes |
 | [docs/links.md](docs/links.md) | Every useful URL in one place |
+| [docs/project-report.md](docs/project-report.md) | **The whole project in one page:** what we built, what the agent runs showed, what we changed in the harness and why, what is still open |
+| [docs/harness-v3.md](docs/harness-v3.md) | Agent harness v3.0.0: how to run B2 and B3, what a run writes, how to change it |
 | [tools/digital-twins.md](tools/digital-twins.md) | The 4 microscope simulators |
 | [tools/claude-api.md](tools/claude-api.md) | Claude API credits, setup, models, code examples |
 | [tools/valency-mcp.md](tools/valency-mcp.md) | Valency MCP: lets AI assistants search scientific papers |

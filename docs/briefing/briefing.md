@@ -70,20 +70,73 @@ One try = one training run with a configuration, about 8 minutes of training on 
 **Failed runs:** a run that crashes or runs longer than 15 minutes still counts as a try.
 
 **Literature:** search and read papers with the shared literature tool. Same sources for every track.
-- **Agents:** the `search_papers` and `read_paper` tools.
+- **Agents:** the researcher has the `search_papers` and `read_paper` tools. The main agent asks it with `ask_researcher`.
 - **Researcher (B1):**
   ```bash
   python -m mh3.literature search "<query>" --why "<hypothesis>" --track B1 --try <n>
   python -m mh3.literature read <paper id> --question "<question>" --track B1 --try <n>
   ```
 
-At most 4 literature calls per try, the same for every track, and no other sources.
+Before the first run, each agent track has a research phase with its own 12 literature calls. After that, at most 4 literature calls per try, the same for every track, and no other sources.
 
 **AI use in B1:** not applicable, the team runs no B1 track.
 
+<!-- menu-facts:start -->
+### What each option does
+
+These facts are read from the training code. They say what each option does.
+
+**`arch`** and **`encoder`** pick the network from segmentation_models_pytorch (smp): `unet` is smp `Unet`, `unetplusplus` is smp `UnetPlusPlus`, `fpn` is smp `FPN`. Every model has 1 input channel and 2 output classes. The encoder starts from `imagenet` weights, the rest from random weights.
+
+Parameters in millions: the whole model (in brackets: the encoder alone).
+
+| arch | `resnet18` | `resnet34` | `efficientnet-b0` |
+|---|---|---|---|
+| `unet` | 14.3 (11.2) | 24.4 (21.3) | 6.3 (4.0) |
+| `unetplusplus` | 16.0 (11.2) | 26.1 (21.3) | 6.6 (4.0) |
+| `fpn` | 13.0 (11.2) | 23.1 (21.3) | 5.8 (4.0) |
+
+**`loss`** is the training loss. Pixels with label 255 are left out of every term.
+- `ce`: cross entropy per pixel. Each pixel's term is multiplied by the weight of its true class: 1 for ferrite, `martensite_weight` for martensite. The sum is divided by the sum of these weights.
+- `ce+dice`: the `ce` term plus 1 × the Dice loss.
+- `focal+dice`: the focal term plus 1 × the Dice loss. The focal term multiplies each pixel's weighted cross entropy by (1 − p)^2, where p is the predicted probability of the true class, and takes the plain mean over the pixels. There is no separate alpha factor.
+- The Dice loss is the multiclass soft Dice loss of smp: for each class, 1 minus the Dice score of the predicted probabilities over all pixels of the batch, then the mean over ferrite and martensite. A class with no true pixel in the batch adds 0. It uses no class weights.
+
+**`martensite_weight`** (1, 2, 4) is the class weight of martensite pixels in the cross entropy and focal terms. It does not enter the Dice loss.
+
+**`augment`** changes each training field at random every time it is loaded. Validation fields are never changed. The steps of an option run in the order given.
+- `none`: no change.
+- `flips`: horizontal flip, then vertical flip.
+- `flips+brightness`: horizontal flip, then vertical flip, then brightness and contrast.
+- `flips+brightness+scale`: horizontal flip, then vertical flip, then brightness and contrast, then zoom.
+
+The steps:
+- horizontal flip: mirrors the field left to right, with probability 0.5.
+- vertical flip: mirrors the field top to bottom, with probability 0.5.
+- brightness and contrast: with probability 0.5, multiplies every pixel value by one factor from 0.8 to 1.2 (contrast) and adds one shift from −0.2 to 0.2 times 255, the largest 8-bit pixel value (brightness). The result is clipped to the 8-bit range. The label does not change.
+- zoom: with probability 0.5, zooms the field about its centre by a factor from 0.8 to 1.2, drawn separately for width and height. The image is resampled by linear interpolation, the label by nearest neighbour. Where the zoomed field does not cover the frame, the image gets value 0 and the label 255, so those pixels are ignored.
+
+**`crop`** sets the size of the training window.
+- `256`: each time a field is loaded, one random 256 × 256 pixel window is cut from it (image and label). Each epoch draws new windows. The cut comes before the augment steps.
+- `512`: the whole field, no cut.
+
+With either crop, each epoch shuffles the 143 training fields and loads 17 batches of 8. The last 7 fields of the shuffled order are left out of that epoch.
+Prediction on the validation fields always uses the whole field.
+
+**`lr`** (0.0001, 0.0003, 0.001) is the start learning rate of the AdamW optimizer (weight decay 0.0001, batch size 8). Before every step the rate is set to lr × 0.5 × (1 + cos(π × t)), where t is the elapsed share of the 480 s training budget. It starts at lr and falls to near 0 at the end of the budget. There is no warm up.
+
+**`postprocess`** changes the predicted labels after prediction. Training is the same for both options.
+- `none`: the predicted labels are scored as they are.
+- `closing`: a morphological closing of the predicted martensite: a dilation, then an erosion, both with a square 3 × 3 window. A ferrite pixel turns into martensite when the 3 × 3 window centred on it and the window centred on each of its 8 neighbours all contain martensite. At the edge of the field a window holds only the pixels inside the field. Martensite pixels stay martensite.
+
+**Epochs in the time budget.** The epochs each option trains in the time budget are not measured on this platform yet. Section 5 gives the B0 count.
+
+<!-- menu-facts source sha256: 64a7bfa48d1d4d4e89d3710c8d4e2000270a9e9facef4c4c5e1ce05643c432c4 -->
+<!-- menu-facts:end -->
+
 ## 5. The baseline B0
 
-**Configuration:** U-Net with a ResNet-34 encoder (ImageNet-pretrained), loss cross-entropy + Dice, martensite class weight 1, flip augmentation, full 512 × 512 fields (no cropping), learning rate 3·10⁻⁴, no post-processing. Fixed: AdamW (weight decay 10⁻⁴), batch size 8, cosine learning-rate decay over the 8-minute budget, mixed precision on the GPU, grayscale input.
+**Configuration:** U-Net with a ResNet-34 encoder (ImageNet-pretrained), loss cross-entropy + Dice, martensite class weight 1, flip augmentation, full 512 × 512 fields (no cropping), learning rate 3·10⁻⁴, no post-processing. Fixed: AdamW (weight decay 10⁻⁴), batch size 8, cosine learning-rate decay over the 8-minute budget, mixed precision on the GPU, grayscale input. In the 8 minutes B0 trains 263–266 epochs on the V100; training stops at the time limit, not at an epoch count.
 
 **Result** on the validation fields, 3 seeds (`results/split_v2/b0_summary.json`):
 

@@ -38,15 +38,19 @@ class Settings:
     keyword_mode: str = "search"
     arxiv_results: int = 10           # arXiv API, free
     readable_bonus: float = 0.15      # small bonus for papers whose full text can be read: breaks near-ties only
-    arxiv_weight: float = 0.5         # arXiv's list counts half: its search only matches words, it does not rank by meaning
+    arxiv_weight: float = 1.0         # arXiv's list counts in full (was 0.5 until v3.0.0: the closest paper to the
+                                      # task is an arXiv preprint the tool did not return, analysis 18 Dec, R-D)
     fusion_k: int = 10                # reciprocal rank fusion constant: smaller = a source's own order counts more
     arxiv_min_match: float = 0.5      # an arXiv-only paper must contain at least this share of the query's words
     card_weights: dict = field(default_factory=lambda: {"sources": 0.65, "title": 0.25, "abstract": 0.10})
 
     # --- reading
-    section_bonus: dict = field(default_factory=lambda: {
-        "method": 1.15, "experiment": 1.15, "training": 1.15, "implementation": 1.15,
-        "result": 1.15, "discussion": 1.05, "conclusion": 1.0})
+    # BM25 score x this weight, by the words a section name starts with (own section first, then the enclosing
+    # ones). Findings first: in one paper the best passage for a read question came 6th behind dataset-setup
+    # text (analysis 18 Dec, R-D). The caption of the first figure counts as Abstract. Other sections: x1.0
+    section_weight: dict = field(default_factory=lambda: {
+        "abstract": 1.3, "result": 1.3, "discussion": 1.3, "conclusion": 1.3, "table": 1.3,
+        "method": 0.8, "material": 0.8, "dataset": 0.8, "implementation": 0.8})
     include_tables: bool = True       # serve table cells as passages (section "Table N")
     skip_sections: tuple = ("reference", "acknowledg", "funding", "conflict", "author contribution",
                             "data availability", "declaration", "competing interest", "supplementary")
@@ -59,6 +63,9 @@ class Settings:
     # --- network
     timeout_s: float = 40.0
     retries: int = 2
+    semantic_retries: int = 3         # OpenAlex search by meaning answered HTTP 429 in 5 of 8 blind tries (18 Dec)
+    retry_waits_s: tuple = (2.0, 6.0)  # waits before the 1st, 2nd (and every later) retry without Retry-After
+    max_retry_after_s: float = 20.0   # a longer Retry-After gives up the request at once (no wait, no retry)
     pause_s: dict = field(default_factory=lambda: {
         "openalex": 0.15, "arxiv": 3.1, "crossref": 1.0, "springer": 1.0})  # arXiv asks for 3 s between calls
     min_openalex_credits_left: int = 150  # stop before the daily budget runs out

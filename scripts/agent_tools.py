@@ -20,7 +20,7 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "src"))
 
-from mh3.agent.card import HypothesisCard  # noqa: E402
+from mh3.agent.card import CardSet  # noqa: E402
 from mh3.agent.loop_v2 import AgentLoopV2  # noqa: E402
 from mh3.config import B0_CONFIG  # noqa: E402
 
@@ -113,9 +113,9 @@ def main():
     elif a.tool == "run_experiment":
         raw = json.load(open(a.arg)) if a.arg and os.path.exists(a.arg) else json.loads(a.arg or "{}")
         try:
-            out = loop._run(HypothesisCard(**raw))
+            out = loop._run(CardSet(**raw))
         except Exception as e:  # pydantic validation: the same message the LLM would get from the tool
-            out = f"Invalid card, no run used: {e}"
+            out = f"Invalid card set, no run used: {e}"
     elif a.tool == "inspect_errors":
         out = tools["inspect_errors"].invoke({"run": int(a.arg)})
     else:

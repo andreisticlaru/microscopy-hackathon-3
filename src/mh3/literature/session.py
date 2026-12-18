@@ -67,13 +67,16 @@ class EvidenceResult:
 
 
 class LiteratureSession:
-    """Use one per track (B1, B2, B3). Call start_try(n) before each try of the agent."""
+    """Use one per track (B1, B2, B3). Call start_try(n) before each try of the agent, and
+    start_phase(name, calls) before a phase outside the tries (e.g. the research phase before try 1)."""
 
     def __init__(self, track: str, settings: Settings | None = None, net: Net | None = None):
         self.track = track
         self.s = settings or Settings()
         self.net = net or Net(self.s)
         self.try_number: int | None = None
+        self.phase: str | None = None           # set by start_phase, cleared by start_try
+        self.phase_calls = 0                    # the phase's own budget
         self.calls = 0
         self.credits_left: int | None = None
         self.papers: dict[str, dict] = {}       # id -> record, from searches and reads
@@ -87,10 +90,29 @@ class LiteratureSession:
 
     def start_try(self, try_number: int) -> None:
         self.try_number = try_number
+        self.phase = None
+        self.calls = 0
+
+    def start_phase(self, name: str, calls: int) -> None:
+        """A budget of `calls` literature calls for a named phase before the tries. Its rows are logged with
+        try 0 and phase = name; start_try ends the phase. Like start_try, it always starts from zero calls
+        (also after a restart); the record keeps the calls of an earlier, interrupted phase."""
+        if not str(name or "").strip() or int(calls) < 0:
+            raise ValueError("start_phase needs a name and a call budget of 0 or more")
+        self.try_number = 0
+        self.phase = str(name).strip()
+        self.phase_calls = int(calls)
         self.calls = 0
 
     def calls_left(self) -> int:
-        return max(0, self.s.calls_per_try - self.calls)
+        return max(0, self._limit() - self.calls)
+
+    def _limit(self) -> int:
+        return self.phase_calls if self.phase else self.s.calls_per_try
+
+    def _left_text(self) -> str:
+        where = f"the {self.phase} phase" if self.phase else "this try"
+        return f"Calls left in {where}: {self.calls_left()}."
 
     def search_papers(self, query: str, why: str = "") -> tuple[str, dict]:
         """Returns (text for the model, record row)."""
@@ -101,10 +123,10 @@ class LiteratureSession:
             return gate
         if not args["query"]:
             return self._fail("search_papers", args, "the query is empty", t0)
-        lists, notes, credits = [], [], 0
+        lists, notes, credits, failed = [], [], 0, {}
         if self._openalex_ok(30):
             got, replies, n = S.openalex_search(self.net, args["query"], self.s.semantic_results, self.s.keyword_results,
-                                                self.s.keyword_mode)
+                                                self.s.keyword_mode, self.s.semantic_retries, failed)
             lists += [(lst, 1.0) for lst in got]
             notes += n
             if len(got) >= 2 and not any(got[1:]):
@@ -127,6 +149,9 @@ class LiteratureSession:
                          "results": [{"id": c["id"], "doi": c["doi"], "title": c["title"], "year": c["year"],
                                       "full_text": self._readable(c)} for c in cards]})
         lines = [f'Search: "{args["query"]}"']
+        if "meaning" in failed:  # the cards come from word matching only (OpenAlex keywords, arXiv)
+            code = f" (HTTP {failed['meaning']})" if failed["meaning"] else ""
+            lines.insert(0, f"Search by meaning was unavailable{code}; these results come from keyword search.")
         for i, c in enumerate(cards, 1):
             flag = " | RETRACTED" if c["retracted"] else ""
             snippet = c["abstract"][: self.s.snippet_chars] + (" [...]" if len(c["abstract"]) > self.s.snippet_chars else "")
@@ -135,7 +160,7 @@ class LiteratureSession:
                          f"full text: {'yes' if self._readable(c) else 'abstract only'}{flag}\n    {snippet or '(no abstract)'}")
         if notes:
             lines.append("Note: " + "; ".join(notes))
-        lines.append(f"Calls left in this try: {self.calls_left()}.")
+        lines.append(self._left_text())
         return "\n".join(lines), row
 
     def read_paper(self, paper_id: str, question: str = "", section: str | None = None) -> tuple[str, dict]:
@@ -205,21 +230,23 @@ class LiteratureSession:
             head.append("Note: " + "; ".join(notes))
         body = [f"[{p.pid} | {p.section}" + (f" | p. {p.page}" if p.page else "") + "]\n" + _defuse(p.text) for p in best]
         text = ("\n".join(head) + "\n" + CITE_RULES.format(n=self.s.min_quote_chars) + "\n" + START + "\n"
-                + "\n\n".join(body) + "\n" + END + f"\nCalls left in this try: {self.calls_left()}.")
+                + "\n\n".join(body) + "\n" + END + "\n" + self._left_text())
         return text, row
 
     # ------------------------------------------------------------------ evidence (called by the agent loop)
 
-    def check_evidence(self, items, try_number: int | None = None) -> EvidenceResult:
+    def check_evidence(self, items, try_number: int | None = None, record: bool = True) -> EvidenceResult:
         """Check a proposal's evidence list. Items are dicts:
         {"passage": "W123/P12", "quote": "...", "supports": "loss", "expect": "...",
          "metric": "iou_martensite" (optional), "direction": "up" | "down" (optional)}
-        or "own reasoning". An empty list is fine (the proposal cites nothing)."""
+        or "own reasoning". An empty list is fine (the proposal cites nothing).
+        record=False checks only: nothing goes to the evidence file or the try's counts (the researcher's checks)."""
         tn = self.try_number if try_number is None else try_number
+        log = self._log_evidence if record else (lambda row: None)
         problems, citations, warnings = [], [], []
         for i, item in enumerate(items or [], 1):
             if is_own_reasoning(item):
-                self._log_evidence({"item": i, "status": "own_reasoning", "try": tn})
+                log({"item": i, "status": "own_reasoning", "try": tn})
                 continue
             if not isinstance(item, dict):
                 problems.append(f"item {i}: must be an object with passage and quote, or \"own reasoning\"")
@@ -227,7 +254,7 @@ class LiteratureSession:
             reason = self._check_one(item)
             if reason:
                 problems.append(f"item {i} ({item.get('passage')}): {reason}")
-                self._log_evidence({"item": i, "status": "rejected", "try": tn, "reason": reason, **_short(item)})
+                log({"item": i, "status": "rejected", "try": tn, "reason": reason, **_short(item)})
                 continue
             served = self.served[item["passage"].strip()]
             cite = {**_short(item), "paper": served["paper"], "section": served["section"], "page": served["page"]}
@@ -236,7 +263,7 @@ class LiteratureSession:
                 cite["warning"] = warn
                 warnings.append(f"item {i} ({item.get('passage')}): {warn}")
             citations.append(cite)
-            self._log_evidence({"item": i, "status": "accepted", "try": tn, **cite})
+            log({"item": i, "status": "accepted", "try": tn, **cite})
         return EvidenceResult(not problems, problems, citations, warnings)
 
     def record_outcome(self, try_number: int, before: dict, after: dict,
@@ -295,8 +322,11 @@ class LiteratureSession:
         if not self.s.enabled:
             row = self._log({"tool": tool, "status": "off", **args})
             return OFF_MESSAGE, row
-        if self.calls >= self.s.calls_per_try:
+        if self.calls >= self._limit():
             row = self._log({"tool": tool, "status": "refused", **args})
+            if self.phase:
+                return (f"Limit reached: {self.phase_calls} literature calls for the {self.phase} phase. "
+                        "No call was made. Write your findings with what you have read."), row
             return (f"Limit reached: {self.s.calls_per_try} literature calls per try. No call was made. "
                     "Decide with what you have read, or write \"own reasoning\"."), row
         self.calls += 1
@@ -306,7 +336,7 @@ class LiteratureSession:
         error = scrub(error)
         row = self._log({"tool": tool, "status": "error", **args, "error": error, "credits": credits,
                          "seconds": round(time.time() - t0, 2)})
-        return f"{tool} failed: {error}. This call still counts. Calls left in this try: {self.calls_left()}.", row
+        return f"{tool} failed: {error}. This call still counts. {self._left_text()}", row
 
     def _openalex_ok(self, cost: int) -> bool:
         return self.credits_left is None or self.credits_left - cost >= self.s.min_openalex_credits_left
@@ -466,6 +496,7 @@ class LiteratureSession:
         if old and old["text"] == p.text:
             return  # unchanged; a changed text (new parse of the paper) replaces the old one below
         entry = {"pid": p.pid, "text": p.text, "section": p.section, "page": p.page, "try": self.try_number,
+                 **({"phase": self.phase} if self.phase else {}),
                  "paper": {k: rec.get(k) for k in ("id", "doi", "title", "year", "venue")}}
         self.served[p.pid] = entry
         self._served_path.parent.mkdir(parents=True, exist_ok=True)
@@ -486,7 +517,7 @@ class LiteratureSession:
             return "say which setting the quote supports (supports) and what you expect to change (expect)"
         if pid not in self.served:
             return "this passage was never served to this track by read_paper"
-        text = self.served[pid]["text"]
+        text = _citable(self.served[pid]["text"])
         found, reason = match_quote(quote, text)
         if found:
             neg = cut_negation(quote, text)
@@ -494,7 +525,7 @@ class LiteratureSession:
                 return (f'the quote leaves out "{neg}" from its sentence, which can reverse its meaning; '
                         "quote the whole sentence")
             return None
-        elsewhere = [k for k, v in self.served.items() if k != pid and match_quote(quote, v["text"])[0]]
+        elsewhere = [k for k, v in self.served.items() if k != pid and match_quote(quote, _citable(v["text"]))[0]]
         if elsewhere:
             return reason + f"; it is in passage {elsewhere[0]}"
         near = closest_sentence(quote, text)
@@ -503,7 +534,7 @@ class LiteratureSession:
 
     def _log(self, row):
         full = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track, "try": self.try_number,
-                "call": self.calls, **row}
+                "call": self.calls, **({"phase": self.phase} if self.phase else {}), **row}
         self.record_path.parent.mkdir(parents=True, exist_ok=True)
         line = scrub(json.dumps(full, ensure_ascii=False))
         with open(self.record_path, "a", encoding="utf-8") as f:
@@ -511,7 +542,8 @@ class LiteratureSession:
         return json.loads(line)
 
     def _log_evidence(self, row):
-        full = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track, **row}
+        full = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track,
+                **({"phase": self.phase} if self.phase else {}), **row}
         self.evidence_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.evidence_path, "a", encoding="utf-8") as f:
             f.write(scrub(json.dumps(full, ensure_ascii=False)) + "\n")
@@ -534,6 +566,11 @@ _VERSION_TEXT = {"publishedVersion": "published version", "acceptedVersion": "ac
 def _defuse(text: str) -> str:
     """A paper cannot close the data block early."""
     return text.replace(START, "<<< PAPER TEXT").replace(END, "PAPER TEXT >>>")
+
+
+def _citable(text: str) -> str:
+    """Passage text without the tool's own notes: only the paper's words can be quoted."""
+    return text.replace(P.LOST_MARKS, " ")
 
 
 def _short(item: dict) -> dict:

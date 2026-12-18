@@ -21,3 +21,6 @@ data/processed/
 results/runs/*/weights.pt
 results/runs/*/pred_val/
 results/runs/*/error_maps_val/
+results/colab_*/runs/*/weights.pt
+results/colab_*/runs/*/pred_val/
+results/colab_*/runs/*/error_maps_val/

@@ -40,7 +40,8 @@ def run(a):
     from mh3.literature import LiteratureSession, Settings
     lit = LiteratureSession(a.track, settings=Settings(calls_per_try=a.lit_calls)) if a.lit_calls else None
     loop = AgentLoopV2(a.track, lit=lit, max_gpu_c=a.max_gpu_c, runner=runner_for(a.sim), results_dir=a.sim, model_factory=factory, tracer=tracer,
-                       summary_path=os.path.join(a.sim, "b0_summary.json"), tries=a.tries, cooldown_s=a.cooldown)
+                       summary_path=a.b0_summary or os.path.join(a.sim, "b0_summary.json"), tries=a.tries,
+                       cooldown_s=a.cooldown)
     try:
         best = loop.run_track()
         print("best kept:", best and best["change"])
@@ -94,6 +95,8 @@ if __name__ == "__main__":
     ap.add_argument("--bridge", required=True)
     ap.add_argument("--sim")
     ap.add_argument("--track", default="B2")
+    ap.add_argument("--b0-summary", default=None,
+                    help="run: B0 summary for the reference and noise band (default: SIM/b0_summary.json)")
     ap.add_argument("--tries", type=int, default=4)
     ap.add_argument("--cooldown", type=float, default=60, help="seconds between training runs (heat)")
     ap.add_argument("--max-gpu-c", type=float, default=0,
