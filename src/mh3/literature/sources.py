@@ -100,11 +100,11 @@ def openalex_record(w: dict) -> dict:
         retracted=bool(w.get("is_retracted")))
 
 
-def _openalex_get(net: Net, url: str, params: dict) -> tuple[dict, Reply]:
+def _openalex_get(net: Net, url: str, params: dict, retries: int | None = None) -> tuple[dict, Reply]:
     k = keys().get("OPENALEX_API_KEY")
     if k:
         params = {**params, "api_key": k}
-    reply = net.get(url + "?" + urllib.parse.urlencode(params))
+    reply = net.get(url + "?" + urllib.parse.urlencode(params), retries=retries)
     try:
         return json.loads(reply.body), reply
     except ValueError:
@@ -116,8 +116,12 @@ def _safe_query(q: str) -> str:
 
 
 def openalex_search(net: Net, query: str, semantic_n: int, keyword_n: int,
-                    keyword_mode: str = "search") -> tuple[list[list[dict]], list[Reply], list[str]]:
+                    keyword_mode: str = "search", semantic_retries: int | None = None,
+                    failed: dict | None = None) -> tuple[list[list[dict]], list[Reply], list[str]]:
     """Ranked lists (by meaning, by keywords). Each list fails on its own.
+
+    semantic_retries: retries of the search by meaning (None: settings.retries). failed: if given, gets
+    {how: HTTP status or None} for every list that failed, e.g. {"meaning": 429}.
 
     keyword_mode: "search" uses OpenAlex's plain search=, which also looks in full texts. "title_abstract"
     uses title_and_abstract.search, which needs every word in the title or abstract and returned nothing
@@ -134,7 +138,8 @@ def openalex_search(net: Net, query: str, semantic_n: int, keyword_n: int,
     def ask(how, params):
         n = semantic_n if how == "meaning" else keyword_n
         try:
-            data, reply = _openalex_get(net, OPENALEX, {**params, "per_page": n, "select": _OA_FIELDS})
+            data, reply = _openalex_get(net, OPENALEX, {**params, "per_page": n, "select": _OA_FIELDS},
+                                        retries=semantic_retries if how == "meaning" else None)
             replies.append(reply)
             recs = [openalex_record(w) for w in data.get("results", [])]
             for r in recs:
@@ -143,6 +148,8 @@ def openalex_search(net: Net, query: str, semantic_n: int, keyword_n: int,
             return recs
         except SourceError as e:
             notes.append(f"OpenAlex search by {how} failed: {e}")
+            if failed is not None:
+                failed[how] = getattr(e, "status", None)
             return None
 
     for how, params in asks:

@@ -123,10 +123,10 @@ class LiteratureSession:
             return gate
         if not args["query"]:
             return self._fail("search_papers", args, "the query is empty", t0)
-        lists, notes, credits = [], [], 0
+        lists, notes, credits, failed = [], [], 0, {}
         if self._openalex_ok(30):
             got, replies, n = S.openalex_search(self.net, args["query"], self.s.semantic_results, self.s.keyword_results,
-                                                self.s.keyword_mode)
+                                                self.s.keyword_mode, self.s.semantic_retries, failed)
             lists += [(lst, 1.0) for lst in got]
             notes += n
             if len(got) >= 2 and not any(got[1:]):
@@ -149,6 +149,9 @@ class LiteratureSession:
                          "results": [{"id": c["id"], "doi": c["doi"], "title": c["title"], "year": c["year"],
                                       "full_text": self._readable(c)} for c in cards]})
         lines = [f'Search: "{args["query"]}"']
+        if "meaning" in failed:  # the cards come from word matching only (OpenAlex keywords, arXiv)
+            code = f" (HTTP {failed['meaning']})" if failed["meaning"] else ""
+            lines.insert(0, f"Search by meaning was unavailable{code}; these results come from keyword search.")
         for i, c in enumerate(cards, 1):
             flag = " | RETRACTED" if c["retracted"] else ""
             snippet = c["abstract"][: self.s.snippet_chars] + (" [...]" if len(c["abstract"]) > self.s.snippet_chars else "")
@@ -514,7 +517,7 @@ class LiteratureSession:
             return "say which setting the quote supports (supports) and what you expect to change (expect)"
         if pid not in self.served:
             return "this passage was never served to this track by read_paper"
-        text = self.served[pid]["text"]
+        text = _citable(self.served[pid]["text"])
         found, reason = match_quote(quote, text)
         if found:
             neg = cut_negation(quote, text)
@@ -522,7 +525,7 @@ class LiteratureSession:
                 return (f'the quote leaves out "{neg}" from its sentence, which can reverse its meaning; '
                         "quote the whole sentence")
             return None
-        elsewhere = [k for k, v in self.served.items() if k != pid and match_quote(quote, v["text"])[0]]
+        elsewhere = [k for k, v in self.served.items() if k != pid and match_quote(quote, _citable(v["text"]))[0]]
         if elsewhere:
             return reason + f"; it is in passage {elsewhere[0]}"
         near = closest_sentence(quote, text)
@@ -563,6 +566,11 @@ _VERSION_TEXT = {"publishedVersion": "published version", "acceptedVersion": "ac
 def _defuse(text: str) -> str:
     """A paper cannot close the data block early."""
     return text.replace(START, "<<< PAPER TEXT").replace(END, "PAPER TEXT >>>")
+
+
+def _citable(text: str) -> str:
+    """Passage text without the tool's own notes: only the paper's words can be quoted."""
+    return text.replace(P.LOST_MARKS, " ")
 
 
 def _short(item: dict) -> dict:
