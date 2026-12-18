@@ -10,7 +10,7 @@ Words used here: the **harness** is our code around the LLMs (loop, roles, judge
 
 **v1.x** (`src/mh3/agent/loop.py`, `--loop v1`) is kept only to reproduce the 17 Dec hub runs (v1.2.1). On this branch the v1 loop reads the v3 skill texts, so it is no longer v1.2.1. An exact reproduction needs commit `3923a17` (branch `run/final-17-dec`); the prompts of those runs are stored in `harness/registry/versions/v1.2.1/prompts/`.
 
-What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; the same list is in `harness/changes-v3.0.0.json`):
+What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; the same list will be in `harness/changes-v3.0.0.json` once the registry part of Task 14 lands):
 
 | Letter | Change | Main file |
 |---|---|---|
@@ -41,7 +41,7 @@ What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; 
 | G1 | Tests for every change; the full suite passes before any GPU run | `tests/` |
 | G2 | Verified without the GPU: simulated run of both tracks, replay of the 8 v1.2 packets | `docs/analysis/replay/v3/` |
 | G3 | LLM cost of every try is logged per step | `src/mh3/agent/models.py` |
-| G4 | v3.0.0 is recorded in the version registry before its first run | `harness/build.py`, `harness/registry/versions/v3.0.0/` |
+| G4 | v3.0.0 is recorded in the version registry before its first run (branch `wt/t14reg`, not landed yet) | `harness/build.py`, `harness/registry/versions/v3.0.0/` |
 | H1 | The Colab notebook with the worker token cannot be staged; a test checks the committed notebook | `tests/test_repo_hygiene.py` |
 | H3 | Corrections to the v1.2 docs and analysis | `docs/analysis/v1.2-analysis.md`, `docs/harness-v1.3.md` |
 
@@ -152,7 +152,7 @@ git add results/split_v2/speed_table.json docs/briefing/briefing.md
 git commit -m "chore(agent): measure the speed table on the hub V100"
 ```
 
-`speed_table.py --dry-run` lists the combinations and trains nothing; `--only` remeasures single combinations. **`tests/test_briefing.py` fails after the speed table is made until `menu_facts.py --write` is rerun.** This is on purpose: the briefing must state the epochs of the table the agent will use. Without a speed table the agent is told "expected epochs: not measured on this platform" and the run goes on.
+At the end, `speed_table.py` prints the `menu_facts.py` command to run next. `speed_table.py --dry-run` lists the combinations and trains nothing; `--only` remeasures single combinations. **`tests/test_briefing.py` fails after the speed table is made until `menu_facts.py --write` is rerun.** This is on purpose: the briefing must state the epochs of the table the agent will use. Without a speed table the agent is told "expected epochs: not measured on this platform" and the run goes on.
 
 ## 3. How it works
 
@@ -208,7 +208,7 @@ How B3 changes models:
 | Router, model choice, cost meter | `src/mh3/agent/models.py` (`Router`, `UsageMeter`, `B3_DEFAULTS`, `PRICES`, `LADDER`, `EFFORT`) |
 | Literature tool | `src/mh3/literature/` (`session.py`, `passages.py`, `net.py`, `settings.py`, `sources.py`) |
 | Trace | `src/mh3/agent/trace.py` |
-| Version registry | `harness/build.py`, `harness/changes-v3.0.0.json`, `harness/registry/` |
+| Version registry | `harness/build.py`, `harness/registry/`; v3.0.0 entry and `harness/changes-v3.0.0.json` on branch `wt/t14reg` (not landed yet) |
 
 **Skills per role** (`src/mh3/agent/skills/manifest.json`):
 
@@ -238,13 +238,13 @@ How B3 changes models:
 | `<R>/runs/<run_id>/` | one training run, see below | run |
 | `~/.cache/mh3_literature/served/<track>.jsonl` | passage texts (machine-local, not for the repo) | passage |
 
-**Important logbook fields:** `try`, `seed`, `run_id`, `status`, `val` (validation scores), `gpu_seconds`, `wall_seconds`, `change`, `config`, `card`, `hypothesis`, `sources`, `citations`, `critique`, `rejected_cards`, `decision` and `decision_reason`, `verdict`, `outcomes`, `epochs`, `curve`, `expected_epochs`, `errors`, `per_image`, `analyses`, `literature` (calls and quotes of the try), `llm` (cost block), `model_choices`, `skills_used`, `skills_missing`, `human_minutes` (always 0 in agent rows), `loop` (`v2`), `llm_by_step`. Planned in Tasks 9 and 10: `card_set`, the chosen card index and the critic's review, `outside_menu`.
+**Important logbook fields:** `try`, `seed`, `run_id`, `status`, `val` (validation scores), `gpu_seconds`, `wall_seconds`, `change`, `config`, `card`, `hypothesis`, `sources`, `citations`, `critique`, `rejected_cards`, `decision` and `decision_reason`, `verdict`, `outcomes`, `epochs`, `curve`, `expected_epochs`, `errors`, `per_image`, `analyses`, `literature` (calls and quotes of the try), `llm` (cost block), `model_choices`, `skills_used`, `skills_missing`, `human_minutes` (always 0 in agent rows), `loop` (`v2`), `llm_by_step`, `card_set` (all 2 to 3 cards of the try), `chosen` (index of the card that ran), `review` (the critic's `choice`, `verdict`, `issues`, `ranking_reason`), `outside_menu`, `actual_iou_gain` (the card's own prediction is `card.expected_iou_gain`).
 
 **Run folder** `<R>/runs/<run_id>/`: `weights.pt`, `pred_val/<id>.png` (predictions), `error_maps_val/<id>.png`, `train.log`, `train_meta.json` (epochs, seconds, device, peak memory), `scores_val.json`, `config.json`, `job.json`, `result.json`.
 
 **Cost:** `llm` = `calls, errors, tokens_in, tokens_out, seconds, cost_usd, models, per_call[]` (each call: role, model, seconds, tokens, cache reads, cost). `llm_by_step` splits the same per step: `research_phase`, `propose`, `research`, `critic`, `analyse`, `choose_model`. The research phase cost is in try 1's row. USD is an upper bound: cache reads are priced at the full input rate.
 
-**Event trace:** besides the LangChain events (`llm_start`, `llm_end`, `tool_start`, `tool_end`, `token`, `reasoning`, `train`), the loop writes `track_start`, `platform`, `step`, `brief`, `agent_start`, `skill`, `prompt`, `agent_end`, `agent_failed`, `check`, `card`, `critique`, `try_start`, `train_start`, `train_end`, `cooldown`, `verdict`, `analysis`, `try_end`, `track_end`. `harness/build.py` turns the raw trace into `events.jsonl` in the registry.
+**Event trace:** besides the LangChain events (`llm_start`, `llm_end`, `tool_start`, `tool_end`, `token`, `reasoning`, `train`), the loop writes `track_start`, `platform`, `step`, `brief`, `findings`, `agent_start`, `skill`, `skill_missing`, `prompt`, `agent_end`, `agent_failed`, `check`, `card`, `critique`, `try_start`, `train_start`, `train_end`, `cooldown`, `verdict`, `analysis`, `try_end`, `track_end`. `harness/build.py` turns the raw trace into `events.jsonl` in the registry.
 
 **Results tables and figures** (after both tracks, with B0, B2 and B3 in the same `MH3_RESULTS`):
 
@@ -260,7 +260,7 @@ python scripts/make_results.py --figures figures            # <R>/results.md, fi
 - `make_results.py` writes the table to `<R>/results.md` and the figures to `--figures` (default `figures/`, a tracked folder). The error-map figure needs the data and the prediction images on the same machine.
 - `check_track.py --track <B2|B3> --results-dir <R>` prints the per-try numbers and checks the gates.
 - `summarize_track.py --track <track>` gives mean and std over the rows with status ok.
-- `harness/build.py --register v3.0.0` records the version in the registry (see section 7 for the runs).
+- `harness/build.py --register v3.0.0` records the version in the registry. This flag comes with the registry part of Task 14 (branch `wt/t14reg`), which is not landed yet; see section 7.
 
 **Which field to quote** (proposal section 5):
 
@@ -311,7 +311,7 @@ Tries, training time, literature calls per try and the keep rule are team decisi
 | Logging, fixes that change no decision | **patch** (v3.0.0 to v3.0.1) |
 | A bigger settings menu, another GPU or data | environment: recorded, not a version |
 
-A version that runs on the real data gets an entry in `VERSIONS` in `harness/build.py`, then `python harness/build.py --register <version>`.
+A version that runs on the real data gets an entry in `VERSIONS` in `harness/build.py`. Once the registry part of Task 14 lands, `python harness/build.py --register <version>` records it without the hub folder.
 
 **The leakage rule for any text the agent reads** (briefing, skills, prompts, tool descriptions, menu facts): it never calls a setting value good or bad, and it never contains a result the agent did not produce itself. State what an option does, never its effect on the score. B2 and B3 read the same texts.
 
@@ -321,7 +321,8 @@ Left for Andrei:
 - **Speed table on the hub** (section 2.5), then `menu_facts.py --write` and the commit. Until then the agent is told the epochs are not measured.
 - **The comparison run on the GPU** (plan Task 15 Step 6): hub V100, seed 0, 4 tries, 8 minutes, B2 then B3, with the commands of section 2.3. Only with the team's go.
 - **Two ranking tests of the literature tool** on real papers (plan Task 13) need an OpenAlex key and were not written.
-- **Registry:** set the commit hash of v3.0.0 in `VERSIONS` in `harness/build.py` (now `None`, built from the working tree) to the commit the hub checks out, rerun `python harness/build.py --register v3.0.0`, and add the runs to `RUNS` after the comparison run. Note: a full `python harness/build.py --hub <folder>` deletes and rebuilds `harness/registry/`.
+- **Registry:** land the registry part of Task 14 (branch `wt/t14reg`: `--register`, `harness/changes-v3.0.0.json`, `harness/registry/versions/v3.0.0/`). Then set the commit hash of v3.0.0 in `VERSIONS` in `harness/build.py` (now `None`, built from the working tree) to the commit the hub checks out, rerun `python harness/build.py --register v3.0.0`, and add the runs to `RUNS` after the comparison run. Note: a full `python harness/build.py --hub <folder>` deletes and rebuilds `harness/registry/`.
+- **Packet replay** (plan Task 15 Step 3, `docs/analysis/replay/v3/RESULT.md`): 6 of 8 cards differ from the v1.2 blind cards, so that half of the criterion is met. The literature half (a card cites a method paper outside the 4 old papers) is not met, because the blind agents had no literature tool. Rerun the replay with the literature tool once an OpenAlex key is there.
 - **On each clone:** `git update-index --skip-worktree notebooks/mh3_colab.ipynb`. Undo with `--no-skip-worktree`.
 
 Open risks:
@@ -330,5 +331,6 @@ Open risks:
 - **Heat guard and cooldown are off by default.** Turning them on changes the compute conditions.
 - **`.gitignore` does not cover** `results/agent_memory`, `results/agent_traces`, `results/literature`, `results/logbook` or weights under a sub-folder. Keep `MH3_RESULTS` outside the repo.
 - **The 12-call research phase differs from the team decision "4 calls per try"** in CLAUDE.md. Andrei agreed on 18 Dec, but the team must be told before the comparison run.
+- **Loop v1 keeps its own schemas.** `loop.py` uses `AnalysisV1` and the v1 card, so v1 behaves as it did. A separate `CardV3` class for loop v2 is being added; until then both loops share `HypothesisCard` in `src/mh3/agent/card.py`.
 - A crash in the middle of a try leaves a run folder without a logbook row, and its LLM cost is in no row.
 - No script sums `human_minutes`, `wall_seconds`, `llm.seconds` or `llm.errors`; setup effort has no field.
