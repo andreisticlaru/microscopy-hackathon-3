@@ -298,11 +298,13 @@ class AgentLoopV2:
         facts = {k: row.get(k) for k in ("try", "change", "hypothesis", "status", "val", "decision",
                                          "decision_reason", "verdict", "errors", "epochs", "expected_epochs", "curve")}
         per = row.get("per_image") or []
+        data_root = os.environ.get("MH3_DATA", os.path.join(REPO, "data"))  # the same fallback as the runner
         run_dir = row.get("run_dir") or (os.path.join(self._results_root(), "runs", row["run_id"])
                                          if row.get("run_id") else None)
         blocks = analyst_content(run_dir if run_dir and os.path.isdir(run_dir) else None,
                                  b0_run_dir(self.summary_path, self._results_root()),
-                                 field_facts(load_val_images([p["id"] for p in per]) if per else {}, per))
+                                 field_facts(load_val_images([p["id"] for p in per], data_root=data_root)
+                                             if per else {}, per))
         maps = any(b.get("type") == "image" for b in blocks)
         head = "\n\n".join([
             self._state(),
@@ -471,7 +473,7 @@ class AgentLoopV2:
 
         def submit_review(**kw):
             review = CardReview(**kw)
-            if problems := review_problems(review, len(shown)):
+            if problems := review_problems(review, len(shown), allow_none=not self.revised):
                 return "Not recorded. Fix this and call submit_review again:\n- " + "\n- ".join(problems)
             holder["obj"] = review
             return "Recorded. Reply with one short line."
@@ -597,7 +599,9 @@ class AgentLoopV2:
         self.emit("step", step="propose")
         out = {"headline": self._headline(row, ref, best), "ran_card": data["choice"],
                "review": {k: data[k] for k in ("verdict", "issues", "ranking_reason")},
-               "before_the_run": epochs_line, **({"cards_dropped_by_code": dropped} if dropped else {})}
+               "before_the_run": epochs_line}
+        if dropped:  # the critic's card numbers count only the cards left: original index -> shown index
+            out.update(cards_dropped_by_code=dropped, reviewer_saw_as={i: j for j, i in enumerate(index)})
         out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors", "epochs",
                                             "curve")})
         out.update(scores=row["val"], runs_left=self.tries - len(self.rows))
@@ -733,7 +737,7 @@ class AgentLoopV2:
             row.update(decision="failed", decision_reason=(res.error or "")[-600:], verdict=None)
         else:
             keep, reason = keep_change(val, ref)
-            row["actual_iou_gain"] = round(val["iou_martensite"] - ref["iou_martensite"], 4)  # C4
+            row["actual_iou_gain"] = round(val["iou_martensite"] - ref["iou_martensite"], 6)  # C4
             row.update(decision="keep" if keep else "revert",
                        decision_reason=reason + (f" (vs kept run {best['try']})" if best else " (vs B0 mean over seeds)"),
                        verdict=verdict(card.model_dump(), ref, val, self.noise),

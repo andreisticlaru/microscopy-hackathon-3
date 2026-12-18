@@ -9,7 +9,7 @@ pytest.importorskip("langchain")
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel  # noqa: E402
 from langchain_core.messages import AIMessage  # noqa: E402
 
-from mh3.agent.card import HypothesisCard, verdict  # noqa: E402
+from mh3.agent.card import CardV3, HypothesisCard, verdict  # noqa: E402
 from mh3.agent.loop import AgentLoop  # noqa: E402
 from mh3.agent.models import Router  # noqa: E402
 from mh3.runner import RunResult  # noqa: E402
@@ -47,8 +47,8 @@ def call(name, args, i=0):
 
 def card(lr="0.001", hyp="If lr goes down, IoU goes up, because steps are smaller."):
     return {"changes": [{"key": "lr", "value": lr}], "hypothesis": hyp, "metric": "iou_martensite",
-            "direction": "up", "expected_size": 0.01, "expected_iou_gain": 0.01, "falsified_if": "IoU does not rise",
-            "own_reasoning": "smaller steps"}
+            "direction": "up", "expected_size": 0.01, "falsified_if": "IoU does not rise",
+            "own_reasoning": "smaller steps"}  # the v1 card (HypothesisCard); card3() adds the v3 fields
 
 
 def script(per_role):
@@ -1024,9 +1024,14 @@ def test_b3_model_use_only_for_the_main_agent(tmp_path, summary):
 # ---------------------------------------------------------------------- v3: card rules (Task 9)
 
 
+def card3(c):
+    """A v3 card (CardV3) from a v1 card: expected_iou_gain 0.01 unless c sets it."""
+    return {"expected_iou_gain": 0.01, **c}
+
+
 def cset(*cs, notes="the cards differ in strategy"):
     """A card set for run_experiment. One card given: sent twice (two cards with the same config)."""
-    return {"cards": list(cs) * (2 if len(cs) == 1 else 1), "strategy_notes": notes}
+    return {"cards": [card3(c) for c in cs] * (2 if len(cs) == 1 else 1), "strategy_notes": notes}
 
 
 def run_call(c, i=0):
@@ -1118,7 +1123,7 @@ def test_critic_picks_second_card(tmp_path, summary):
     make_v2(tmp_path, summary, script({"main": [main], "critic": [pick(1)]}), runner, tracer=tracer).run_track()
     assert len(runner.seen) == 1 and runner.seen[0]["lr"] == pytest.approx(0.0001)
     row = read_rows("B2", str(tmp_path / "res"))[0]
-    assert row["chosen"] == 1 and row["card"] == HypothesisCard(**three_cards()[1]).model_dump()
+    assert row["chosen"] == 1 and row["card"] == CardV3(**card3(three_cards()[1])).model_dump()
     assert len(row["card_set"]["cards"]) == 3 and row["review"]["choice"] == 1 and row["review"]["verdict"] == "go"
     assert row["config"]["lr"] == pytest.approx(0.0001)
     prompt = critic_prompts(tracer)[0]
@@ -1220,3 +1225,34 @@ def test_one_revise_per_try(tmp_path, summary):
     assert "card 0: no control" in tool_outputs(tracer, "The reviewer asked for a revision")[0]
     assert len(runner.seen) == 1 and runner.seen[0]["lr"] == pytest.approx(0.0001)  # the second revise runs its pick
     assert [c["verdict"] for c in read_rows("B2", str(tmp_path / "res"))[0]["critique"]] == ["revise", "revise"]
+
+
+def test_v1_submit_card_schema_has_no_v3_fields():
+    """Review fix: loop v1 keeps its card schema (HypothesisCard), so v1.x runs stay reproducible."""
+    import mh3.agent.loop as v1
+    assert v1.HypothesisCard is HypothesisCard
+    assert "expected_iou_gain" not in HypothesisCard.model_json_schema()["properties"]
+    assert "expected_iou_gain" in CardV3.model_json_schema()["required"]
+
+
+def test_critic_cannot_send_back_twice(tmp_path, summary):
+    """Review fix: after one revise in a try, a review with no card is refused, so the critic must pick."""
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    two = cset(card(), card(lr="0.0001"))
+    main = [run_call(two, 0), run_call(two, 1), call("finish", {"summary": "s"}, 2)]
+    critic = [pick(-1, "revise", ["card 0: no control"]),
+              [pick(-1, "revise", ["still no control"])[0], pick(1)[0]]]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": critic}), runner, tracer=tracer).run_track()
+    assert tool_outputs(tracer, "Not recorded")[0].endswith(
+        "you already asked for a revision once: pick the card closest to ready")
+    assert len(runner.seen) == 1 and runner.seen[0]["lr"] == pytest.approx(0.0001)
+
+
+def test_go_reply_maps_card_numbers_when_cards_were_dropped(tmp_path, summary):
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    main = [run_call(cset(card(lr="7"), card(), card(lr="0.0001")), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [pick(1)]}), runner, tracer=tracer).run_track()
+    out, _ = json.JSONDecoder().raw_decode(tool_outputs(tracer, "{")[0])  # the run result, before any skill text
+    assert out["reviewer_saw_as"] == {"1": 0, "2": 1} and runner.seen[0]["lr"] == pytest.approx(0.0001)

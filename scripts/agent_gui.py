@@ -87,7 +87,6 @@ def demo_factory():
             card = {"changes": [change], "hypothesis": f"If {change['key']} = {change['value']}, then {metric} "
                     f"improves, because: {why}", "metric": metric,
                     "direction": "down" if metric == "small_regions_missed" else "up", "expected_size": 0.01,
-                    "expected_iou_gain": 0.01,
                     "falsified_if": f"{metric} moves less than the noise band or the wrong way",
                     "own_reasoning": why}
             msgs, final = [tc("submit_card", card)], "Card submitted."

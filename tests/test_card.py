@@ -8,7 +8,7 @@ import math
 
 import pytest
 
-from mh3.agent.card import HypothesisCard, card_rule_problems, keep_rule_line
+from mh3.agent.card import CardV3, HypothesisCard, card_rule_problems, keep_rule_line
 from mh3.config import KEEP_MAX_FRAC_MAE_WORSE_PP, KEEP_MIN_IOU_GAIN
 
 
@@ -21,7 +21,7 @@ def card(**over):
 
 
 def problems(**over):
-    return card_rule_problems(HypothesisCard(**card(**over)))
+    return card_rule_problems(CardV3(**card(**over)))
 
 
 def ev(passage):
@@ -59,13 +59,13 @@ def test_zero_or_negative_gain_rejected(gain):
 @pytest.mark.parametrize("gain", ["nan", "inf", "-inf", math.nan, math.inf])
 def test_nan_and_inf_refused_by_schema(gain):
     with pytest.raises(ValueError):
-        HypothesisCard(**card(expected_iou_gain=gain))
+        CardV3(**card(expected_iou_gain=gain))
 
 
 def test_non_finite_gain_fails_the_rule_even_without_validation():
     # model_construct skips validation; the rule still never lets NaN or inf through
     for gain in (math.nan, math.inf):
-        c = HypothesisCard.model_construct(**{**card(expected_iou_gain=gain), "changes": [], "evidence": []})
+        c = CardV3.model_construct(**{**card(expected_iou_gain=gain), "changes": [], "evidence": []})
         assert any("keep threshold" in p for p in card_rule_problems(c))
 
 
@@ -73,7 +73,7 @@ def test_expected_iou_gain_is_required():
     raw = card()
     del raw["expected_iou_gain"]
     with pytest.raises(ValueError):
-        HypothesisCard(**raw)
+        CardV3(**raw)
 
 
 # ---------------------------------------------------------------- Task 9: several changes need interactions
@@ -144,25 +144,25 @@ def test_all_three_rules_reported_together():
 # ---------------------------------------------------------------- Task 9: ideas outside the menu, keep rule line
 
 def test_outside_menu_defaults_to_empty_list():
-    a, b = HypothesisCard(**card()), HypothesisCard(**card())
+    a, b = CardV3(**card()), CardV3(**card())
     assert a.outside_menu == [] and a.interactions is None
     a.outside_menu.append("x")
     assert b.outside_menu == []  # no shared default list
 
 
 def test_outside_menu_kept():
-    c = HypothesisCard(**card(outside_menu=["flips and scale without brightness"]))
+    c = CardV3(**card(outside_menu=["flips and scale without brightness"]))
     assert c.model_dump()["outside_menu"] == ["flips and scale without brightness"]
 
 
 def test_new_fields_have_agent_facing_descriptions():
-    props = HypothesisCard.model_json_schema()["properties"]
+    props = CardV3.model_json_schema()["properties"]
     assert props["expected_iou_gain"]["description"] == (
         "expected change of martensite IoU against the current reference, as you believe it")
     assert props["interactions"]["description"] == (
         "required when the card changes more than one setting: how the changes could interact")
     assert props["outside_menu"]["description"] == "ideas you would try that the menu does not offer"
-    assert "expected_iou_gain" in HypothesisCard.model_json_schema()["required"]
+    assert "expected_iou_gain" in CardV3.model_json_schema()["required"]
 
 
 def test_keep_rule_line_has_both_numbers():
@@ -194,7 +194,7 @@ def cards(n):
 @pytest.mark.parametrize("n", [2, 3])
 def test_cardset_takes_two_or_three_cards(n):
     s = CardSet(cards=cards(n), strategy_notes="different learning rates")
-    assert len(s.cards) == n and all(isinstance(c, HypothesisCard) for c in s.cards)
+    assert len(s.cards) == n and all(isinstance(c, CardV3) for c in s.cards)
 
 
 def test_cardset_tool_roundtrip():
@@ -327,7 +327,7 @@ def test_float_forms_cover_the_written_learning_rates():
     assert {"0.001", "1e-03", "0.0003", "3e-04"} <= _menu_words()
 
 
-@pytest.mark.parametrize("model", ["SettingChange", "EvidenceItem", "HypothesisCard", "CardSet", "CardReview"])
+@pytest.mark.parametrize("model", ["SettingChangeV3", "EvidenceItemV3", "CardV3", "CardSet", "CardReview"])
 def test_no_menu_option_in_field_descriptions(model):
     import re
     import mh3.agent.card as card_mod
@@ -336,3 +336,22 @@ def test_no_menu_option_in_field_descriptions(model):
     for text in texts:
         for word in _menu_words():
             assert not re.search(rf"(?<![\w.+-]){re.escape(word)}(?![\w+-]|\.\d)", text), (model, word, text)
+
+
+# ---------------------------------------------------------------- review fixes: v1 card unchanged, bounded revise
+
+
+def test_v1_card_schema_unchanged():
+    """HypothesisCard is the args_schema of v1 submit_card (loop.py): no v3 field, the v1 descriptions."""
+    props = HypothesisCard.model_json_schema()["properties"]
+    assert "expected_iou_gain" not in props and "interactions" not in props and "outside_menu" not in props
+    assert "expected_iou_gain" not in HypothesisCard.model_json_schema().get("required", [])
+    HypothesisCard(**{k: v for k, v in card().items() if k != "expected_iou_gain"})  # a v1 card validates
+
+
+def test_review_must_pick_after_one_revision():
+    none = CardReview(choice=-1, verdict="revise", ranking_reason="none is close")
+    assert review_problems(none, 2) == []
+    assert review_problems(none, 2, allow_none=False) == [
+        "you already asked for a revision once: pick the card closest to ready"]
+    assert review_problems(CardReview(choice=1, verdict="revise", ranking_reason="r"), 2, allow_none=False) == []
