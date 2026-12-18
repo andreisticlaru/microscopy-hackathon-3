@@ -63,11 +63,43 @@ Leakage rule for every entry: agent-facing text names no setting value as good o
 - A bigger literature budget: the papers contain no ablations of these settings (§3 H1, §6). More calls buy the same 4 papers.
 - Telling the agent to avoid focal+dice with lr 0.001: leakage (§5).
 
+## Research changes (added after review: §8 of the analysis)
+
+### R1. Two kinds of research question (new)
+- **What:** the research skill separates method questions ("does focal loss beat CE under class imbalance?", searched in the ML literature without domain words) from error and physics questions ("what limits accuracy at ferrite–martensite boundaries in SEM?", searched in the domain literature). Never a setting name plus the domain phrase in one query.
+- **Where:** `skills/research.md` steps 1–2. **Step:** minor.
+- **Evidence:** §8a (method-first and error-first queries find relevant work in one call; 25 of 29 agent queries were setting + domain and found 4 papers without ablations).
+- **Test:** share of queries without the domain phrase; number of distinct papers read per run (v1.2: 15 over 5 runs).
+
+### R2. A research phase before try 1 (new)
+- **What:** before the first card, the researcher studies the topic: what limits segmentation accuracy in SEM of dual-phase steel, and what is known about each menu axis under a fixed training time. It writes a short literature brief (claims with passage ids) that every role sees for the whole track.
+- **Where:** `loop.py` (a new step before try 1), `skills/research.md`. **Step:** major (new loop step and a new kind of memory).
+- **Budget:** proposal 12 calls for the phase, the same for B2 and B3 (R9 stays equal across tracks). The 4 calls per try stay. Changing the literature budget is a team decision (see "outside the team rules").
+- **Evidence:** §8 R-B, R-C; the challenge asks the agent to research a topic and then experiment.
+- **Test:** do cards cite the brief? Are ideas in the first try different across runs?
+
+### R3. Literature memory across tries (new)
+- **What:** every paper read and every claim found go into a literature notes list in the state; the researcher sees it and must not repeat a query or reread a passage it already holds.
+- **Where:** `loop.py` `state_text`, `skills/research.md`. **Step:** major (new memory), small code.
+- **Evidence:** hub-B2 t3/t4 identical query; 4 papers carry most reads (§3 H1).
+
+### R4. Research questions come from the error, not from a setting (new, pairs with change 5)
+- **What:** the main agent's question to the researcher names an observed error and asks for its causes and remedies; the main agent maps remedies onto the menu itself.
+- **Where:** `skills/propose.md`, `skills/research.md`. **Step:** minor.
+- **Evidence:** §8 R-B (19 of 19 questions were about a setting).
+
+### R5. Literature tool fixes (new; Nick's tool, ask him)
+- **What:** (a) rank passages by the read question before serving them; (b) on HTTP 429, wait and retry semantic search once before falling back, and tell the caller it fell back; (c) review `arxiv_weight 0.5`, since the closest paper to the task is on arXiv.
+- **Where:** `src/mh3/literature/` (session.py, settings.py). **Step:** minor (tool behaviour) or patch.
+- **Evidence:** §8 R-D.
+
+**Correction to "Not proposed":** "a bigger literature budget" was rejected on the grounds that more calls buy the same 4 papers. That holds only with the current questions. With R1 and R4, extra calls do find new evidence, so a research phase (R2) is proposed, with its budget left to the team.
+
 ## Outside the team rules (for the team to decide)
 
 - **Confirmation seeds:** a kept change gets 1–2 extra seeds before it becomes the reference. On the hub the band is ±0.002, so the B3 +0.002 effects were real but unproven, and the B2 +0.0095 rests on one seed.
 - **Keep threshold vs platform noise:** +0.005 is 2.5× the hub band but below one L4 seed sd. Either set the threshold from the platform's B0 band or run every track on the V100.
-- **Literature budget per track, not per try:** spend it where the analysis raises a real question.
+- **Literature budget per track, not per try:** spend it where the analysis raises a real question. R2 proposes 12 calls for a research phase before try 1, the same for B2 and B3.
 - **A "rerun" try:** let the agent spend a try on a seed of the current best instead of a change (2 blind cards asked for it).
 - **Bundled menu options:** `flips+brightness+scale` can't be split into scale alone; a `flips+scale` option would make the scale question testable (environment change).
 
