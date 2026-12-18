@@ -1,0 +1,16 @@
+{
+  "epochs": 626,
+  "steps": 10626,
+  "train_seconds": 480.31593577700187,
+  "predict_seconds": 0.5350951719992736,
+  "gpu_seconds": 480.85103094900114,
+  "total_seconds": 481.6270969190009,
+  "final_loss": 0.10598092377185822,
+  "device": "NVIDIA A100-SXM4-40GB",
+  "peak_gpu_mem_gib": 0.7607846260070801,
+  "batch_size": 8,
+  "n_train": 143,
+  "n_val": 20,
+  "torch": "2.14.1+cu130",
+  "smp": "0.6.0"
+}

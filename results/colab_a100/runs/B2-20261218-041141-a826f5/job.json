@@ -1,0 +1,18 @@
+{
+  "run_id": "B2-20261218-041141-a826f5",
+  "track": "B2",
+  "seed": 0,
+  "actor": "agent-B2",
+  "idea": "If augment goes from flips to flips+brightness+scale, then martensite IoU rises by about 0.009 (above the 0.0087 noise b",
+  "sources": [
+    "own reasoning"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T04:11:41"
+}

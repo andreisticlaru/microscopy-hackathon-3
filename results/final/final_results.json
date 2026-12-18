@@ -1,0 +1,219 @@
+{
+  "platform": "NVIDIA A100-SXM4-40GB",
+  "B0": {
+    "track": "B0",
+    "n_runs": 3,
+    "seeds": [
+      0,
+      1,
+      2
+    ],
+    "run_ids": [
+      "B0-20261218-000015-7b1c3e",
+      "B0-20261218-000843-6aec09",
+      "B0-20261218-001655-1e8c1b"
+    ],
+    "device": "NVIDIA A100-SXM4-40GB",
+    "gpu_seconds_mean": 0,
+    "iou_ferrite": {
+      "mean": 0.9182849745213967,
+      "std": 0.0017962581030313075
+    },
+    "iou_martensite": {
+      "mean": 0.8080072761442714,
+      "std": 0.0043386395469773124
+    },
+    "miou": {
+      "mean": 0.8631461253328341,
+      "std": 0.003066323103727937
+    },
+    "precision_martensite": {
+      "mean": 0.8929396216078436,
+      "std": 0.001572997101530466
+    },
+    "recall_martensite": {
+      "mean": 0.8946769826729533,
+      "std": 0.004113237094878825
+    },
+    "precision_ferrite": {
+      "mean": 0.9577755794508971,
+      "std": 0.0015920920175084632
+    },
+    "recall_ferrite": {
+      "mean": 0.957028248366542,
+      "std": 0.0005871523906675843
+    },
+    "frac_err_pp": {
+      "mean": 0.05646986324062374,
+      "std": 0.10463543606017524
+    },
+    "frac_mae_pp": {
+      "mean": 1.4319110646859938,
+      "std": 0.06201208803292808
+    },
+    "frac_err_pp_ferrite": {
+      "mean": -0.05646986324062374,
+      "std": 0.10463543606017524
+    },
+    "frac_mae_pp_ferrite": {
+      "mean": 1.4319110646859938,
+      "std": 0.06201208803292808
+    },
+    "boundary_err_rate": {
+      "mean": 0.28498530947013534,
+      "std": 0.00033403181510087025
+    },
+    "interior_err_rate": {
+      "mean": 0.024456325179767393,
+      "std": 0.0016877154286183914
+    },
+    "boundary_share_of_errors": {
+      "mean": 0.6541554561441236,
+      "std": 0.015581754254291686
+    },
+    "small_regions": {
+      "mean": 213,
+      "std": 0.0
+    },
+    "small_regions_missed": {
+      "mean": 78,
+      "std": 9.16515138991168
+    },
+    "false_regions": {
+      "mean": 177,
+      "std": 27.784887978899608
+    }
+  },
+  "B2": {
+    "tries": 4,
+    "kept": 1,
+    "failed": 0,
+    "best_try": 3,
+    "best_change": {
+      "arch": "unet",
+      "encoder": "resnet34",
+      "loss": "ce+dice",
+      "martensite_weight": 1,
+      "augment": "flips+brightness+scale",
+      "crop": 256,
+      "lr": 0.0003,
+      "postprocess": "none"
+    },
+    "best_val": {
+      "iou_ferrite": 0.9219188411513005,
+      "iou_martensite": 0.815716018237673,
+      "miou": 0.8688174296944868,
+      "precision_martensite": 0.8990166915998248,
+      "recall_martensite": 0.8979962181183835,
+      "precision_ferrite": 0.9591553045500784,
+      "recall_ferrite": 0.9595914584198061,
+      "frac_err_pp": -0.03509059066712732,
+      "frac_mae_pp": 1.2576820564465874,
+      "frac_err_pp_ferrite": 0.03509059066712732,
+      "frac_mae_pp_ferrite": 1.2576820564465874,
+      "boundary_err_rate": 0.2787013827564078,
+      "interior_err_rate": 0.02224510323581308,
+      "boundary_share_of_errors": 0.6701242008710876,
+      "small_regions": 213,
+      "small_regions_missed": 88,
+      "false_regions": 138,
+      "n_images": 20
+    },
+    "gpu_hours": 0.5340772004486113,
+    "wall_hours": 0.7641666666666667,
+    "human_minutes": 0,
+    "llm_calls": 34,
+    "llm_errors": 0,
+    "tokens_in": 549991,
+    "tokens_out": 20523,
+    "llm_seconds": 224.6,
+    "cost_usd": 2.61043,
+    "calls_by_model": {
+      "claude-opus-5-5": 34
+    },
+    "calls_by_role_model": {
+      "researcher: claude-opus-5-5": 12,
+      "main: claude-opus-5-5": 8,
+      "critic: claude-opus-5-5": 12,
+      "analyst: claude-opus-5-5": 2
+    },
+    "literature": {
+      "research_phase": {
+        "searches": 3,
+        "reads": 5
+      },
+      "tries": {
+        "searches": 1,
+        "reads": 2
+      },
+      "evidence_records": 5
+    }
+  },
+  "B3": {
+    "tries": 4,
+    "kept": 1,
+    "failed": 0,
+    "best_try": 4,
+    "best_change": {
+      "arch": "unet",
+      "encoder": "resnet34",
+      "loss": "ce+dice",
+      "martensite_weight": 1,
+      "augment": "flips",
+      "crop": 256,
+      "lr": 0.0003,
+      "postprocess": "none"
+    },
+    "best_val": {
+      "iou_ferrite": 0.9201859578412344,
+      "iou_martensite": 0.8134539062839066,
+      "miou": 0.8668199320625705,
+      "precision_martensite": 0.8916738633007343,
+      "recall_martensite": 0.9026576848650489,
+      "precision_ferrite": 0.960810751494617,
+      "recall_ferrite": 0.9560694004060656,
+      "frac_err_pp": 0.3539521385748266,
+      "frac_mae_pp": 1.284523479654895,
+      "frac_err_pp_ferrite": -0.3539521385748266,
+      "frac_mae_pp_ferrite": 1.284523479654895,
+      "boundary_err_rate": 0.2758505789366872,
+      "interior_err_rate": 0.024080278117707327,
+      "boundary_share_of_errors": 0.6500352210524956,
+      "small_regions": 213,
+      "small_regions_missed": 86,
+      "false_regions": 144,
+      "n_images": 20
+    },
+    "gpu_hours": 0.534156738020833,
+    "wall_hours": 0.7399444444444445,
+    "human_minutes": 0,
+    "llm_calls": 41,
+    "llm_errors": 0,
+    "tokens_in": 607939,
+    "tokens_out": 24325,
+    "llm_seconds": 225.8,
+    "cost_usd": 2.06461,
+    "calls_by_model": {
+      "claude-sonnet-5-5": 28,
+      "claude-opus-5-5": 11,
+      "claude-haiku-5-5": 2
+    },
+    "calls_by_role_model": {
+      "researcher: claude-sonnet-5-5": 12,
+      "main: claude-opus-5-5": 11,
+      "critic: claude-sonnet-5-5": 16,
+      "analyst: claude-haiku-5-5": 2
+    },
+    "literature": {
+      "research_phase": {
+        "searches": 1,
+        "reads": 1
+      },
+      "tries": {
+        "searches": 2,
+        "reads": 2
+      },
+      "evidence_records": 12
+    }
+  }
+}

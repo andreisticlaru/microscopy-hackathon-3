@@ -1,0 +1,18 @@
+{
+  "run_id": "B2-20261218-042258-26bc27",
+  "track": "B2",
+  "seed": 0,
+  "actor": "agent-B2",
+  "idea": "If arch goes to unetplusplus on top of the run-1 augmentation, then martensite IoU rises about +0.009 over B0 (0.808 to ",
+  "sources": [
+    "W4296380948/P20"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T04:22:58"
+}

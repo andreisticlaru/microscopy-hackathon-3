@@ -1,0 +1,18 @@
+{
+  "run_id": "B2-20261218-043251-a35db3",
+  "track": "B2",
+  "seed": 0,
+  "actor": "agent-B2",
+  "idea": "Drops the assumption shared by runs 1-2 that the remaining error is set by decoder capacity/fine features at the boundar",
+  "sources": [
+    "own reasoning"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T04:32:51"
+}

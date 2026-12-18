@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-045707-d1f5a4",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "If the decoder is U-Net++ instead of U-Net, martensite IoU rises by about 0.009 and boundary_err_rate falls, because nes",
+  "sources": [
+    "W2996290406/P34"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T04:57:07"
+}

@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-052745-00bde2",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "If training uses random 256x256 windows, martensite IoU rises by about 0.006 (honest estimate, below the noise band; a k",
+  "sources": [
+    "own reasoning"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T05:27:45"
+}

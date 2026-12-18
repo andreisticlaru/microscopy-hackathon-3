@@ -1,0 +1,18 @@
+{
+  "run_id": "B2-20261218-044303-4ef77b",
+  "track": "B2",
+  "seed": 0,
+  "actor": "agent-B2",
+  "idea": "If lr goes from 0.0003 to 0.001 on the kept run-3 config (crop 256 + full augmentation, 610 epochs), martensite IoU rise",
+  "sources": [
+    "own reasoning"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T04:43:03"
+}

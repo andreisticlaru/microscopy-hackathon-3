@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-051744-654473",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "Dropping the assumption of runs 1-2 (generalisation-limited) and testing optimisation: if start lr is 0.001, martensite ",
+  "sources": [
+    "own reasoning"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T05:17:44"
+}

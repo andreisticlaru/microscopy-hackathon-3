@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-050735-9250f5",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "If brightness/contrast augmentation is added to flips, martensite IoU rises by about 0.009 and false martensite in dark ",
+  "sources": [
+    "W3123781375/P14"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T05:07:35"
+}
