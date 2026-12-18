@@ -1,0 +1,78 @@
+# Proposed changes to the agent (from the v1.2 analysis, 18 Dec)
+
+Proposals only: nothing here is decided. Evidence refers to sections of [v1.2-analysis.md](v1.2-analysis.md). Ranked by expected effect divided by cost. "v1.3" = the preliminary commit `9adde92`; each entry says whether it **confirms**, **changes** or **adds to** it.
+
+Leakage rule for every entry: agent-facing text names no setting value as good or bad and carries no result the agent didn't produce itself.
+
+## Inside the team rules
+
+### 1. Show epochs per try and B0's epochs (confirms v1.3)
+- **Where:** `loop.py` `state_text` (epochs column), `briefing.md` (B0 263–266 epochs on V100), `skills/propose.md` step 8. **Step:** minor (state text, briefing, skill).
+- **Evidence:** §1 (U-Net++ 148/83 epochs, crop 256 485), §2 (crop 256 a candidate in 3 hub tries, never chosen for lack of a step count), §5 (5 of 8 blind cards name it).
+- **Effect:** the agent can price heavy settings and test "undertrained". **Cost:** ~100 tokens per prompt. **Leakage:** its own runs only.
+- **Test:** in a v1.3 run, do cards that change arch, encoder or crop cite the epoch count?
+
+### 2. Allow several changes when each has a reason; critic stops vetoing on attribution alone (confirms v1.3)
+- **Where:** `skills/propose.md` step 3, `skills/critic.md`. **Step:** minor.
+- **Evidence:** §2 hub-B3 t4 (refused combination → a try the agent itself predicted to fail), §3 H2 (20/20 single changes), §4 (four +0.002 effects that could never stack).
+- **Effect:** small real effects can stack within 4 tries. **Cost:** none. **Risk:** combinations hit interactions (focal × lr, §1); attribution drops. Keep the critic's additivity and threshold checks, which were sound.
+- **Test:** share of multi-setting tries, and their keep rate, in v1.3 runs.
+
+### 3. A try predicted below the keep threshold is sent back (confirms v1.3)
+- **Where:** `skills/critic.md`, keep threshold in `state_text`. **Step:** minor.
+- **Evidence:** hub-B2 t4 (+0.004 predicted), hub-B3 t4 fallback, B3 t3 blind note ("any single-setting try has a low chance of being kept").
+- **Test:** no v1.3 card predicts less than +0.005 on IoU.
+
+### 4. The card always predicts the keep metric (new)
+- **What:** keep `metric` for the mechanism, but add `expected_iou_gain` (or require metric = iou_martensite), so the verdict and the keep rule judge the same thing.
+- **Where:** `card.py` `HypothesisCard`, `skills/propose.md`. **Step:** major if the judge reads the new field, minor if it is only a skill rule. Proposal: skill rule first (minor).
+- **Evidence:** hub-B3 t2 ("confirmed", reverted), hub-B3 t4 (recall "confirmed", reverted), hub-B2 t2; 3 of 8 blind cards flag the mismatch.
+- **Effect:** fewer tries aimed at metrics that can't win. **Cost:** none.
+
+### 5. Analyst asks about the error, not a setting (new)
+- **What:** `next_question` must name the open question about the errors (where, which fields, which mechanism), not a menu setting or value. The main agent picks the setting.
+- **Where:** `skills/analyse.md`, `card.py` `Analysis.next_question` description. **Step:** minor.
+- **Evidence:** §3 H5 (followed in 8 of 9 transitions), 3 blind cards anchored by it; in B3 the Haiku analyst effectively chose the next try.
+- **Effect:** the choosing role chooses; B3's routing stops handing the decision to its cheapest model. **Risk:** the main agent's prior then dominates even more, so pair with 6 and 7.
+- **Test:** does the next try's setting appear in the previous next_question? Target: under half.
+
+### 6. Describe each menu option in one line (new)
+- **What:** what `flips+brightness` jitters and by how much, the scale range, focal's alpha/gamma, what `closing` does, the relative speed of archs and encoders measured on B0's platform. Facts about the environment, no recommendation.
+- **Where:** `docs/briefing/briefing.md`. **Step:** minor (briefing).
+- **Evidence:** 4 of 8 blind cards. **Cost:** ~300 tokens per prompt. **Leakage:** none if it states facts, not effects.
+
+### 7. Code-chosen opening for the first try (new, antialgorithm `seed.py`)
+- **What:** the first prompt names one untried axis to consider first, picked by code from the run seed. Same seed for the B2/B3 pair of a run.
+- **Where:** `loop.py` (first-try prompt). **Step:** major (a new input to the loop); a minor variant is a fixed skill line "consider the least-explored axis first".
+- **Evidence:** §3 H3 (identical first prompts, identical first tries), §5 (blind reproduces the agent 5/8).
+- **Effect:** runs stop sharing one opening. **Cost:** none. **Risk:** a weak opening costs one of 4 tries.
+
+### 8. Code checks citation bookkeeping, the critic checks method (new)
+- **Where:** `skills/critic.md` (drop rule 4's citation-matching), `card.py` check (passage ids in own_reasoning must match evidence). **Step:** minor + patch.
+- **Evidence:** hub-B2 t2 revise on P32. **Effect:** saves a critic round (~$0.05, ~20 s). Small.
+
+### 9. Noise band from the same platform's B0 (new)
+- **Where:** the judge's noise input (`noise_band()`): read the band from the B0 rows of the run's own platform. **Step:** environment fix in the judge's input; a patch if the code path is unchanged.
+- **Evidence:** §1: Colab verdicts used 0.001975 against an L4 B0 range of 0.012. Needed now: the 18 Dec A100 B0 gives a new band.
+
+### 10. Researcher: skip a search that repeats one already done (new, small)
+- **Where:** `skills/research.md`: "if this logbook already holds a 'no evidence' answer for this question, reason from your own runs instead". **Step:** minor.
+- **Evidence:** §3 H1 (25 of 29 queries from one phrase, identical queries in hub-B2 t3 and t4; 4 papers carry most reads; no ablations exist). **Effect:** saves ~$0.10 and ~40 s per try; no loss of information.
+
+### Not proposed
+- A bigger literature budget: the papers contain no ablations of these settings (§3 H1, §6). More calls buy the same 4 papers.
+- Telling the agent to avoid focal+dice with lr 0.001: leakage (§5).
+
+## Outside the team rules (for the team to decide)
+
+- **Confirmation seeds:** a kept change gets 1–2 extra seeds before it becomes the reference. On the hub the band is ±0.002, so the B3 +0.002 effects were real but unproven, and the B2 +0.0095 rests on one seed.
+- **Keep threshold vs platform noise:** +0.005 is 2.5× the hub band but below one L4 seed sd. Either set the threshold from the platform's B0 band or run every track on the V100.
+- **Literature budget per track, not per try:** spend it where the analysis raises a real question.
+- **A "rerun" try:** let the agent spend a try on a seed of the current best instead of a change (2 blind cards asked for it).
+- **Bundled menu options:** `flips+brightness+scale` can't be split into scale alone; a `flips+scale` option would make the scale question testable (environment change).
+
+## Self-check
+
+- Every entry points to a section with run, try and event.
+- No entry puts a setting value into agent-facing text as good or bad (6 states facts, 7 names an axis chosen by code, not a value).
+- v1.3 entries 1–3 are confirmed by the trace analysis and the blind arm; nothing in v1.3 is undone.
