@@ -41,7 +41,7 @@ What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; 
 | G1 | Tests for every change; the full suite passes before any GPU run | `tests/` |
 | G2 | Verified without the GPU: simulated run of both tracks, replay of the 8 v1.2 packets | `docs/analysis/replay/v3/` |
 | G3 | LLM cost of every try is logged per step | `src/mh3/agent/models.py` |
-| G4 | v3.0.0 is recorded in the version registry before its first run (branch `wt/t14reg`, not landed yet) | `harness/build.py`, `harness/registry/versions/v3.0.0/` |
+| G4 | v3.0.0 is recorded in the version registry before its first run (status: registered, runs pending) | `harness/build.py`, `harness/registry/versions/v3.0.0/` |
 | H1 | The Colab notebook with the worker token cannot be staged; a test checks the committed notebook | `tests/test_repo_hygiene.py` |
 | H3 | Corrections to the v1.2 docs and analysis | `docs/analysis/v1.2-analysis.md`, `docs/harness-v1.3.md` |
 
@@ -208,7 +208,7 @@ How B3 changes models:
 | Router, model choice, cost meter | `src/mh3/agent/models.py` (`Router`, `UsageMeter`, `B3_DEFAULTS`, `PRICES`, `LADDER`, `EFFORT`) |
 | Literature tool | `src/mh3/literature/` (`session.py`, `passages.py`, `net.py`, `settings.py`, `sources.py`) |
 | Trace | `src/mh3/agent/trace.py` |
-| Version registry | `harness/build.py`, `harness/registry/`; v3.0.0 entry and `harness/changes-v3.0.0.json` on branch `wt/t14reg` (not landed yet) |
+| Version registry | `harness/build.py` (`--register VERSION`), `harness/registry/`, `harness/registry/versions/v3.0.0/`, `harness/changes-v3.0.0.json` (the list of changes, one entry per decision letter) |
 
 **Skills per role** (`src/mh3/agent/skills/manifest.json`):
 
@@ -260,7 +260,7 @@ python scripts/make_results.py --figures figures            # <R>/results.md, fi
 - `make_results.py` writes the table to `<R>/results.md` and the figures to `--figures` (default `figures/`, a tracked folder). The error-map figure needs the data and the prediction images on the same machine.
 - `check_track.py --track <B2|B3> --results-dir <R>` prints the per-try numbers and checks the gates.
 - `summarize_track.py --track <track>` gives mean and std over the rows with status ok.
-- `harness/build.py --register v3.0.0` records the version in the registry. This flag comes with the registry part of Task 14 (branch `wt/t14reg`), which is not landed yet; see section 7.
+- `harness/build.py --register v3.0.0` records the version in the registry from the working tree. It rewrites only `harness/registry/versions/v3.0.0/` and the v3.0.0 entries in `index.json` and `bundle.js`; see section 7.
 
 **Which field to quote** (proposal section 5):
 
@@ -321,7 +321,7 @@ Left for Andrei:
 - **Speed table on the hub** (section 2.5), then `menu_facts.py --write` and the commit. Until then the agent is told the epochs are not measured.
 - **The comparison run on the GPU** (plan Task 15 Step 6): hub V100, seed 0, 4 tries, 8 minutes, B2 then B3, with the commands of section 2.3. Only with the team's go.
 - **Two ranking tests of the literature tool** on real papers (plan Task 13) need an OpenAlex key and were not written.
-- **Registry:** land the registry part of Task 14 (branch `wt/t14reg`: `--register`, `harness/changes-v3.0.0.json`, `harness/registry/versions/v3.0.0/`). Then set the commit hash of v3.0.0 in `VERSIONS` in `harness/build.py` (now `None`, built from the working tree) to the commit the hub checks out, rerun `python harness/build.py --register v3.0.0`, and add the runs to `RUNS` after the comparison run. Note: a full `python harness/build.py --hub <folder>` deletes and rebuilds `harness/registry/`.
+- **Registry:** v3.0.0 is registered with the status "registered, runs pending". Set the commit hash of v3.0.0 in `VERSIONS` in `harness/build.py` (now `None`, built from the working tree) to the commit the hub checks out, rerun `python harness/build.py --register v3.0.0`, and add the runs to `RUNS` after the comparison run. Note: a full `python harness/build.py --hub <folder>` deletes and rebuilds `harness/registry/`.
 - **Packet replay** (plan Task 15 Step 3, `docs/analysis/replay/v3/RESULT.md`): 6 of 8 cards differ from the v1.2 blind cards, so that half of the criterion is met. The literature half (a card cites a method paper outside the 4 old papers) is not met, because the blind agents had no literature tool. Rerun the replay with the literature tool once an OpenAlex key is there.
 - **On each clone:** `git update-index --skip-worktree notebooks/mh3_colab.ipynb`. Undo with `--no-skip-worktree`.
 
