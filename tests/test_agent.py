@@ -979,7 +979,8 @@ def test_b2_has_no_choose_model(tmp_path, summary):
     assert "choose_model" not in [t.name for t in b2._tools()] and "choose_model" in [t.name for t in b3._tools()]
     assert choice not in b2._skills("main") and choice in b3._skills("main")
     assert all(choice not in b3._skills(r) for r in ("researcher", "analyst", "critic"))
-    assert "Model use per role" not in b2._state() and "Model use per role" in b3._state()
+    assert "Model use per role" not in b2._state(for_main=True) and "Model use per role" in b3._state(for_main=True)
+    assert "Model use per role" not in b3._state()  # what the critic and the analyst get
     assert b2.router.choose("researcher", "claude-opus-5-5", "r").startswith("Not done.")
 
 
@@ -1006,3 +1007,15 @@ def test_row_has_cost_per_step(tmp_path, summary):
     total = row["llm"]["cost_usd"]
     assert total > 0 and sum(s["cost_usd"] for s in by_step.values()) == pytest.approx(total, abs=1e-5)
     assert sum(s["calls"] for s in by_step.values()) == row["llm"]["calls"]
+
+
+def test_b3_model_use_only_for_the_main_agent(tmp_path, summary):
+    """R9: in B3 only the main agent sees the model use; the critic and analyst prompts are those of B2."""
+    from mh3.agent.trace import Tracer
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    main = [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [go()], "analyst": [analysis_v2()]}),
+            fake_runner(0.82), track="B3", tracer=tracer).run_track()
+    prompts = {e["role"]: e["text"] for e in tracer.history if e["kind"] == "prompt"}
+    assert "Model use per role" in prompts["main"]
+    assert "Model use per role" not in prompts["critic"] and "Model use per role" not in prompts["analyst"]

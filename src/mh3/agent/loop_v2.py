@@ -359,7 +359,9 @@ class AgentLoopV2:
         best = best_kept(self.rows)
         return (dict(best["config"]) if best else dict(B0_CONFIG)), (best["val"] if best else self.b0), best
 
-    def _state(self):
+    def _state(self, for_main=False):
+        """The track's state. for_main adds the B3 model use, which only the main agent sees (R9: the
+        sub-agents of B2 and B3 get the same prompts)."""
         cfg, ref, best = self._ref()
         short = {k: round(ref[k], 4) for k in ("iou_martensite", "frac_mae_pp", "recall_martensite",
                                                "boundary_err_rate", "small_regions_missed") if k in ref}
@@ -379,7 +381,7 @@ class AgentLoopV2:
             f"time and at the end): {json.dumps(runs)}",
             f"Literature calls left before the next run: {lit}",
             f"On-demand skills that apply now: {', '.join(due) if due else 'none'}.",
-            *([f"Model use per role and model so far: {json.dumps(self.router.stats())}"] if self.track == "B3" else []),
+            *([f"Model use per role and model so far: {json.dumps(self.router.stats())}"] if self.track == "B3" and for_main else []),
             self.memory.text(),
         ])
 
@@ -410,7 +412,7 @@ class AgentLoopV2:
         def show_state() -> str:
             """The current best configuration, its scores, all runs so far, what is left of the budget and the
             notes of this track."""
-            return loop._state()
+            return loop._state(for_main=True)
 
         @tool
         def inspect_errors(run: int) -> str:
@@ -698,7 +700,7 @@ class AgentLoopV2:
             how = ("Ask the researcher with ask_researcher when you need the literature. " if self.lit is not None
                    else "Literature is off in this run, so plan from your own reasoning. ")
             self.emit("step", step="propose")
-            self._agent("main", self._tools(), self._state() + self._due_skill_text() + "\n\n" + how +
+            self._agent("main", self._tools(), self._state(for_main=True) + self._due_skill_text() + "\n\n" + how +
                         "Run an experiment with run_experiment. After a run, call analyse_run to learn what its errors "
                         "show, and plan the next run from that. Call finish when the budget is spent or a further run "
                         "would not teach anything.", MAIN_CALLS, "propose", middleware=MAIN_MIDDLEWARE)
