@@ -1,13 +1,13 @@
 {
  "id": "v3.0.0",
- "commit": "working tree on a242476 (not committed)",
+ "commit": "working tree on e223b42 (not committed)",
  "branch": "feat/t5-t7-harness-v1-3",
  "loop": "v2",
  "base": "v1.2.1",
  "status": "registered, runs pending (comparison run on the hub V100)",
  "title": "Loop v2: one main agent session per track, researcher, analyst and critic as sub-agents, track memory, research phase, 2-3 cards per try, T7 skills",
  "pinning": "No run yet. The comparison run against v1.2.1 on the hub V100 (seed 0, 4 tries, 8 min) is next.",
- "date": "2026-12-18 04:29:06 +0100",
+ "date": "2026-12-18 04:37:31 +0100",
  "author": "not committed yet",
  "components": {
   "orchestration": {
@@ -152,7 +152,7 @@
     "b3_only": false
    },
    "critic": {
-    "chars": 2288,
+    "chars": 2358,
     "loaded_by": [
      "critic"
     ],
@@ -284,7 +284,7 @@
      "cards": {
       "description": "two or three cards for this run; a reviewer picks one to run",
       "items": {
-       "$ref": "#/$defs/HypothesisCard"
+       "$ref": "#/$defs/CardV3"
       },
       "maxItems": 3,
       "minItems": 2,
@@ -454,7 +454,7 @@
    "chars": {
     "main": 22927,
     "researcher": 19112,
-    "critic": 14476,
+    "critic": 14546,
     "analyst": 16534,
     "main_B3": 24268
    }
@@ -482,7 +482,7 @@
         "type": "string"
        },
        "supports": {
-        "description": "the menu setting this quote supports, by its name in the menu",
+        "description": "the menu setting this quote supports, e.g. lr",
         "title": "Supports",
         "type": "string"
        },
@@ -529,7 +529,7 @@
           "type": "number"
          }
         ],
-        "description": "one option from the menu, written as in the menu",
+        "description": "one option from the menu, as in the menu, e.g. 0.001 or flips",
         "title": "Value"
        }
       },
@@ -582,13 +582,8 @@
       "type": "string"
      },
      "expected_size": {
-      "description": "expected absolute change of that score, in the score's own unit (IoU as a fraction, fraction error in pp)",
+      "description": "expected absolute change of that score, e.g. 0.01 for IoU, 0.5 for pp",
       "title": "Expected Size",
-      "type": "number"
-     },
-     "expected_iou_gain": {
-      "description": "expected change of martensite IoU against the current reference, as you believe it",
-      "title": "Expected Iou Gain",
       "type": "number"
      },
      "falsified_if": {
@@ -616,27 +611,6 @@
       "default": null,
       "description": "the reasoning, when no passage supports it",
       "title": "Own Reasoning"
-     },
-     "interactions": {
-      "anyOf": [
-       {
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "required when the card changes more than one setting: how the changes could interact",
-      "title": "Interactions"
-     },
-     "outside_menu": {
-      "description": "ideas you would try that the menu does not offer",
-      "items": {
-       "type": "string"
-      },
-      "title": "Outside Menu",
-      "type": "array"
      }
     },
     "required": [
@@ -645,7 +619,6 @@
      "metric",
      "direction",
      "expected_size",
-     "expected_iou_gain",
      "falsified_if"
     ],
     "title": "HypothesisCard",
@@ -653,45 +626,13 @@
    },
    "CardSet": {
     "$defs": {
-     "EvidenceItem": {
-      "properties": {
-       "passage": {
-        "description": "passage id exactly as read_paper returned it, e.g. W123/P12",
-        "title": "Passage",
-        "type": "string"
-       },
-       "quote": {
-        "description": "words copied verbatim from that passage",
-        "title": "Quote",
-        "type": "string"
-       },
-       "supports": {
-        "description": "the menu setting this quote supports, by its name in the menu",
-        "title": "Supports",
-        "type": "string"
-       },
-       "expect": {
-        "description": "what this passage makes you expect for this try",
-        "title": "Expect",
-        "type": "string"
-       }
-      },
-      "required": [
-       "passage",
-       "quote",
-       "supports",
-       "expect"
-      ],
-      "title": "EvidenceItem",
-      "type": "object"
-     },
-     "HypothesisCard": {
-      "description": "One try. Fill every field; the run starts only after code has checked it.",
+     "CardV3": {
+      "description": "One card for one run. Fill every field; code checks it before a reviewer sees it.",
       "properties": {
        "changes": {
         "description": "menu settings to change from the current best configuration",
         "items": {
-         "$ref": "#/$defs/SettingChange"
+         "$ref": "#/$defs/SettingChangeV3"
         },
         "title": "Changes",
         "type": "array"
@@ -731,11 +672,6 @@
         "title": "Expected Size",
         "type": "number"
        },
-       "expected_iou_gain": {
-        "description": "expected change of martensite IoU against the current reference, as you believe it",
-        "title": "Expected Iou Gain",
-        "type": "number"
-       },
        "falsified_if": {
         "description": "the result that would show the hypothesis is wrong",
         "title": "Falsified If",
@@ -744,7 +680,7 @@
        "evidence": {
         "description": "empty if the idea is own reasoning",
         "items": {
-         "$ref": "#/$defs/EvidenceItem"
+         "$ref": "#/$defs/EvidenceItemV3"
         },
         "title": "Evidence",
         "type": "array"
@@ -761,6 +697,11 @@
         "default": null,
         "description": "the reasoning, when no passage supports it",
         "title": "Own Reasoning"
+       },
+       "expected_iou_gain": {
+        "description": "expected change of martensite IoU against the current reference, as you believe it",
+        "title": "Expected Iou Gain",
+        "type": "number"
        },
        "interactions": {
         "anyOf": [
@@ -790,13 +731,45 @@
        "metric",
        "direction",
        "expected_size",
-       "expected_iou_gain",
-       "falsified_if"
+       "falsified_if",
+       "expected_iou_gain"
       ],
-      "title": "HypothesisCard",
+      "title": "CardV3",
       "type": "object"
      },
-     "SettingChange": {
+     "EvidenceItemV3": {
+      "properties": {
+       "passage": {
+        "description": "passage id exactly as read_paper returned it, e.g. W123/P12",
+        "title": "Passage",
+        "type": "string"
+       },
+       "quote": {
+        "description": "words copied verbatim from that passage",
+        "title": "Quote",
+        "type": "string"
+       },
+       "supports": {
+        "description": "the menu setting this quote supports, by its name in the menu",
+        "title": "Supports",
+        "type": "string"
+       },
+       "expect": {
+        "description": "what this passage makes you expect for this try",
+        "title": "Expect",
+        "type": "string"
+       }
+      },
+      "required": [
+       "passage",
+       "quote",
+       "supports",
+       "expect"
+      ],
+      "title": "EvidenceItemV3",
+      "type": "object"
+     },
+     "SettingChangeV3": {
       "properties": {
        "key": {
         "enum": [
@@ -832,7 +805,7 @@
        "key",
        "value"
       ],
-      "title": "SettingChange",
+      "title": "SettingChangeV3",
       "type": "object"
      }
     },
@@ -841,7 +814,7 @@
      "cards": {
       "description": "two or three cards for this run; a reviewer picks one to run",
       "items": {
-       "$ref": "#/$defs/HypothesisCard"
+       "$ref": "#/$defs/CardV3"
       },
       "maxItems": 3,
       "minItems": 2,

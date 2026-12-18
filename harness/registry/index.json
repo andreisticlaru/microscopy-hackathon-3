@@ -21,7 +21,7 @@
    "dir": "versions/v1.2.1"
   },
   "v3.0.0": {
-   "commit": "working tree on a242476 (not committed)",
+   "commit": "working tree on e223b42 (not committed)",
    "branch": "feat/t5-t7-harness-v1-3",
    "loop": "v2",
    "base": "v1.2.1",

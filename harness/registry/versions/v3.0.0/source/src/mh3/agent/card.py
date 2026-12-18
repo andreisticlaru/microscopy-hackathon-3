@@ -19,13 +19,13 @@ Metric = Literal["iou_martensite", "iou_ferrite", "miou", "precision_martensite"
 
 class SettingChange(BaseModel):
     key: Literal[tuple(SEARCH_SPACE)]  # type: ignore[valid-type]
-    value: str | int | float = Field(description="one option from the menu, written as in the menu")
+    value: str | int | float = Field(description="one option from the menu, as in the menu, e.g. 0.001 or flips")
 
 
 class EvidenceItem(BaseModel):
     passage: str = Field(description="passage id exactly as read_paper returned it, e.g. W123/P12")
     quote: str = Field(description="words copied verbatim from that passage")
-    supports: str = Field(description="the menu setting this quote supports, by its name in the menu")
+    supports: str = Field(description="the menu setting this quote supports, e.g. lr")
     expect: str = Field(description="what this passage makes you expect for this try")
 
 
@@ -35,14 +35,30 @@ class HypothesisCard(BaseModel):
     hypothesis: str = Field(description="If [change], then [effect on the metric], because [mechanism].")
     metric: Metric = Field(description="the one score this try is meant to move")
     direction: Literal["up", "down"]
+    expected_size: float = Field(description="expected absolute change of that score, e.g. 0.01 for IoU, 0.5 for pp")
+    falsified_if: str = Field(description="the result that would show the hypothesis is wrong")
+    evidence: list[EvidenceItem] = Field(default_factory=list, description="empty if the idea is own reasoning")
+    own_reasoning: Optional[str] = Field(default=None, description="the reasoning, when no passage supports it")
+
+
+# Loop v2 (v3 harness) card. HypothesisCard above stays the v1 schema of submit_card (loop.py), unchanged.
+class SettingChangeV3(SettingChange):
+    value: str | int | float = Field(description="one option from the menu, written as in the menu")
+
+
+class EvidenceItemV3(EvidenceItem):
+    supports: str = Field(description="the menu setting this quote supports, by its name in the menu")
+
+
+class CardV3(HypothesisCard):
+    """One card for one run. Fill every field; code checks it before a reviewer sees it."""
+    changes: list[SettingChangeV3] = Field(description="menu settings to change from the current best configuration")
     expected_size: float = Field(description="expected absolute change of that score, in the score's own unit "
                                               "(IoU as a fraction, fraction error in pp)")
     # allow_inf_nan=False: "nan" or "inf" is refused by the schema, so the threshold rule only sees real numbers
     expected_iou_gain: float = Field(allow_inf_nan=False, description="expected change of martensite IoU against the "
                                                                       "current reference, as you believe it")
-    falsified_if: str = Field(description="the result that would show the hypothesis is wrong")
-    evidence: list[EvidenceItem] = Field(default_factory=list, description="empty if the idea is own reasoning")
-    own_reasoning: Optional[str] = Field(default=None, description="the reasoning, when no passage supports it")
+    evidence: list[EvidenceItemV3] = Field(default_factory=list, description="empty if the idea is own reasoning")
     interactions: Optional[str] = Field(default=None, description="required when the card changes more than one "
                                                                   "setting: how the changes could interact")
     outside_menu: list[str] = Field(default_factory=list, description="ideas you would try that the menu does not offer")
@@ -62,7 +78,7 @@ class AnalysisV1(BaseModel):
 
 class CardSet(BaseModel):
     """Two or three cards for one run. Code checks every card, then a reviewer picks one to run."""
-    cards: list[HypothesisCard] = Field(min_length=2, max_length=3,
+    cards: list[CardV3] = Field(min_length=2, max_length=3,
                                         description="two or three cards for this run; a reviewer picks one to run")
     strategy_notes: str = Field(description="how the cards differ in strategy")
 
@@ -76,18 +92,21 @@ class CardReview(BaseModel):
     ranking_reason: str = Field(description="why the chosen card ranks above the others")
 
 
-def review_problems(review: CardReview, n_cards: int) -> list[str]:
+def review_problems(review: CardReview, n_cards: int, allow_none: bool = True) -> list[str]:
     """Consistency of a CardReview with the n_cards the critic was shown. Empty list = usable.
 
     go needs 0 <= choice < n_cards (a go without a runnable card is never approval). revise may carry
     -1 (no card is close) or a valid index (the card closest to ready); nothing runs on revise either way.
     The messages are written for the critic, so the loop can return them from submit_review.
+    allow_none=False (a revision was already used in this try): choice -1 is refused, the review must pick.
     """
     last = n_cards - 1
     if review.verdict == "go" and not 0 <= review.choice < n_cards:
         if n_cards < 1:
             return ["no card was shown, so go is not possible: answer revise with choice -1"]
         return [f"go needs choice set to the index of one shown card, from 0 to {last}"]
+    if not allow_none and review.choice == -1 and n_cards >= 1:
+        return ["you already asked for a revision once: pick the card closest to ready"]
     if review.verdict == "revise" and not -1 <= review.choice < n_cards:
         return [f"revise needs choice set to -1 or to the index of one shown card, from 0 to {last}"]
     return []
@@ -128,7 +147,7 @@ def keep_rule_line() -> str:
             f"is kept.")
 
 
-def card_rule_problems(card: HypothesisCard) -> list[str]:
+def card_rule_problems(card: CardV3) -> list[str]:
     """Task 9 code checks on one card (E2, E3, E5). Pure: no menu, logbook or literature lookups.
 
     - expected_iou_gain below KEEP_MIN_IOU_GAIN, NaN or infinite: the card cannot be kept. Exactly the

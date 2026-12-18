@@ -196,6 +196,6 @@ Rank the cards by method only. A card with fewer problems from the list ranks hi
 
 Call submit_review once with:
 - **choice:** the number of the card to run, counted from zero as shown.
-- **verdict:** "go" when the card you pick has no problem from the list. "revise" when every card has a problem. With "revise", set choice to the card closest to ready, or to minus one when no card is close.
+- **verdict:** "go" when the card you pick has no problem from the list. "revise" when every card has a problem. With "revise", set choice to the card closest to ready, or to minus one when no card is close. After one revision in a try, you must pick the card closest to ready.
 - **issues:** the problems you found, one sentence each, naming the card number, the field and the problem. Leave it empty when no card has a problem.
 - **ranking_reason:** one or two sentences on why the card you picked ranks above the others.

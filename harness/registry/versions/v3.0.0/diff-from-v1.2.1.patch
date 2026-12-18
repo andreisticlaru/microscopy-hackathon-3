@@ -189,7 +189,7 @@ index 6c315a5..a2473c6 100644
      best = loop.run_track()
      print("best kept:", best["change"] if best else "none (nothing beat the reference)")
 diff --git a/src/mh3/agent/card.py b/src/mh3/agent/card.py
-index 8a4c5fd..b9dcd40 100644
+index 8a4c5fd..33fb4dd 100644
 --- a/src/mh3/agent/card.py
 +++ b/src/mh3/agent/card.py
 @@ -4,11 +4,13 @@ The model predicts; code judges. A prediction inside B0's seed noise is "inconcl
@@ -207,42 +207,35 @@ index 8a4c5fd..b9dcd40 100644
  
  Metric = Literal["iou_martensite", "iou_ferrite", "miou", "precision_martensite", "recall_martensite",
                   "frac_mae_pp", "boundary_err_rate", "interior_err_rate", "small_regions_missed",
-@@ -17,13 +19,13 @@ Metric = Literal["iou_martensite", "iou_ferrite", "miou", "precision_martensite"
+@@ -39,17 +41,137 @@ class HypothesisCard(BaseModel):
+     own_reasoning: Optional[str] = Field(default=None, description="the reasoning, when no passage supports it")
  
- class SettingChange(BaseModel):
-     key: Literal[tuple(SEARCH_SPACE)]  # type: ignore[valid-type]
--    value: str | int | float = Field(description="one option from the menu, as in the menu, e.g. 0.001 or flips")
+ 
++# Loop v2 (v3 harness) card. HypothesisCard above stays the v1 schema of submit_card (loop.py), unchanged.
++class SettingChangeV3(SettingChange):
 +    value: str | int | float = Field(description="one option from the menu, written as in the menu")
- 
- 
- class EvidenceItem(BaseModel):
-     passage: str = Field(description="passage id exactly as read_paper returned it, e.g. W123/P12")
-     quote: str = Field(description="words copied verbatim from that passage")
--    supports: str = Field(description="the menu setting this quote supports, e.g. lr")
++
++
++class EvidenceItemV3(EvidenceItem):
 +    supports: str = Field(description="the menu setting this quote supports, by its name in the menu")
-     expect: str = Field(description="what this passage makes you expect for this try")
- 
- 
-@@ -33,10 +35,17 @@ class HypothesisCard(BaseModel):
-     hypothesis: str = Field(description="If [change], then [effect on the metric], because [mechanism].")
-     metric: Metric = Field(description="the one score this try is meant to move")
-     direction: Literal["up", "down"]
--    expected_size: float = Field(description="expected absolute change of that score, e.g. 0.01 for IoU, 0.5 for pp")
++
++
++class CardV3(HypothesisCard):
++    """One card for one run. Fill every field; code checks it before a reviewer sees it."""
++    changes: list[SettingChangeV3] = Field(description="menu settings to change from the current best configuration")
 +    expected_size: float = Field(description="expected absolute change of that score, in the score's own unit "
 +                                              "(IoU as a fraction, fraction error in pp)")
 +    # allow_inf_nan=False: "nan" or "inf" is refused by the schema, so the threshold rule only sees real numbers
 +    expected_iou_gain: float = Field(allow_inf_nan=False, description="expected change of martensite IoU against the "
 +                                                                      "current reference, as you believe it")
-     falsified_if: str = Field(description="the result that would show the hypothesis is wrong")
-     evidence: list[EvidenceItem] = Field(default_factory=list, description="empty if the idea is own reasoning")
-     own_reasoning: Optional[str] = Field(default=None, description="the reasoning, when no passage supports it")
++    evidence: list[EvidenceItemV3] = Field(default_factory=list, description="empty if the idea is own reasoning")
 +    interactions: Optional[str] = Field(default=None, description="required when the card changes more than one "
 +                                                                  "setting: how the changes could interact")
 +    outside_menu: list[str] = Field(default_factory=list, description="ideas you would try that the menu does not offer")
- 
- 
++
++
  class Critique(BaseModel):
-@@ -44,12 +53,106 @@ class Critique(BaseModel):
+     verdict: Literal["go", "revise"]
      issues: list[str] = Field(default_factory=list, description="method problems only; empty for go")
  
  
@@ -256,7 +249,7 @@ index 8a4c5fd..b9dcd40 100644
  
 +class CardSet(BaseModel):
 +    """Two or three cards for one run. Code checks every card, then a reviewer picks one to run."""
-+    cards: list[HypothesisCard] = Field(min_length=2, max_length=3,
++    cards: list[CardV3] = Field(min_length=2, max_length=3,
 +                                        description="two or three cards for this run; a reviewer picks one to run")
 +    strategy_notes: str = Field(description="how the cards differ in strategy")
 +
@@ -270,18 +263,21 @@ index 8a4c5fd..b9dcd40 100644
 +    ranking_reason: str = Field(description="why the chosen card ranks above the others")
 +
 +
-+def review_problems(review: CardReview, n_cards: int) -> list[str]:
++def review_problems(review: CardReview, n_cards: int, allow_none: bool = True) -> list[str]:
 +    """Consistency of a CardReview with the n_cards the critic was shown. Empty list = usable.
 +
 +    go needs 0 <= choice < n_cards (a go without a runnable card is never approval). revise may carry
 +    -1 (no card is close) or a valid index (the card closest to ready); nothing runs on revise either way.
 +    The messages are written for the critic, so the loop can return them from submit_review.
++    allow_none=False (a revision was already used in this try): choice -1 is refused, the review must pick.
 +    """
 +    last = n_cards - 1
 +    if review.verdict == "go" and not 0 <= review.choice < n_cards:
 +        if n_cards < 1:
 +            return ["no card was shown, so go is not possible: answer revise with choice -1"]
 +        return [f"go needs choice set to the index of one shown card, from 0 to {last}"]
++    if not allow_none and review.choice == -1 and n_cards >= 1:
++        return ["you already asked for a revision once: pick the card closest to ready"]
 +    if review.verdict == "revise" and not -1 <= review.choice < n_cards:
 +        return [f"revise needs choice set to -1 or to the index of one shown card, from 0 to {last}"]
 +    return []
@@ -322,7 +318,7 @@ index 8a4c5fd..b9dcd40 100644
 +            f"is kept.")
 +
 +
-+def card_rule_problems(card: HypothesisCard) -> list[str]:
++def card_rule_problems(card: CardV3) -> list[str]:
 +    """Task 9 code checks on one card (E2, E3, E5). Pure: no menu, logbook or literature lookups.
 +
 +    - expected_iou_gain below KEEP_MIN_IOU_GAIN, NaN or infinite: the card cannot be kept. Exactly the
@@ -656,7 +652,7 @@ index 113ea3d..027f7fd 100644
                  if self.lit is not None:
                      row["outcomes"] = self.lit.record_outcome(t, ref_val, val, held.get("citations", []))
 diff --git a/src/mh3/agent/loop_v2.py b/src/mh3/agent/loop_v2.py
-index 2dc4a15..851014c 100644
+index 2dc4a15..3682336 100644
 --- a/src/mh3/agent/loop_v2.py
 +++ b/src/mh3/agent/loop_v2.py
 @@ -1,31 +1,87 @@
@@ -760,7 +756,7 @@ index 2dc4a15..851014c 100644
  
  
  class AgentLoopV2:
-@@ -39,72 +95,299 @@ class AgentLoopV2:
+@@ -39,72 +95,301 @@ class AgentLoopV2:
              from mh3.runner import run_experiment as runner
          self.track, self.lit, self.runner, self.tries = track, lit, runner, tries
          self.model_factory, self.results_dir, self.log = model_factory, results_dir, log
@@ -990,11 +986,13 @@ index 2dc4a15..851014c 100644
 +        facts = {k: row.get(k) for k in ("try", "change", "hypothesis", "status", "val", "decision",
 +                                         "decision_reason", "verdict", "errors", "epochs", "expected_epochs", "curve")}
 +        per = row.get("per_image") or []
++        data_root = os.environ.get("MH3_DATA", os.path.join(REPO, "data"))  # the same fallback as the runner
 +        run_dir = row.get("run_dir") or (os.path.join(self._results_root(), "runs", row["run_id"])
 +                                         if row.get("run_id") else None)
 +        blocks = analyst_content(run_dir if run_dir and os.path.isdir(run_dir) else None,
 +                                 b0_run_dir(self.summary_path, self._results_root()),
-+                                 field_facts(load_val_images([p["id"] for p in per]) if per else {}, per))
++                                 field_facts(load_val_images([p["id"] for p in per], data_root=data_root)
++                                             if per else {}, per))
 +        maps = any(b.get("type") == "image" for b in blocks)
 +        head = "\n\n".join([
 +            self._state(),
@@ -1086,7 +1084,7 @@ index 2dc4a15..851014c 100644
          ])
  
      # ------------------------------------------------------------------ tools of the main agent
-@@ -114,24 +397,34 @@ class AgentLoopV2:
+@@ -114,24 +399,34 @@ class AgentLoopV2:
          loop = self
  
          def run_experiment(**kw):
@@ -1130,7 +1128,7 @@ index 2dc4a15..851014c 100644
  
          @tool
          def finish(summary: str) -> str:
-@@ -140,46 +433,75 @@ class AgentLoopV2:
+@@ -140,46 +435,75 @@ class AgentLoopV2:
              return "Finished. Reply with one short line."
  
          tools = [StructuredTool.from_function(
@@ -1181,7 +1179,7 @@ index 2dc4a15..851014c 100644
          def submit_review(**kw):
 -            holder["obj"] = Critique(**kw)
 +            review = CardReview(**kw)
-+            if problems := review_problems(review, len(shown)):
++            if problems := review_problems(review, len(shown), allow_none=not self.revised):
 +                return "Not recorded. Fix this and call submit_review again:\n- " + "\n- ".join(problems)
 +            holder["obj"] = review
              return "Recorded. Reply with one short line."
@@ -1232,7 +1230,7 @@ index 2dc4a15..851014c 100644
          problems, citations = [], []
          if not change or config == cfg:
              problems.append("the card changes nothing in the current best configuration")
-@@ -193,23 +515,79 @@ class AgentLoopV2:
+@@ -193,23 +517,79 @@ class AgentLoopV2:
              ev = self.lit.check_evidence([e.model_dump() | {"metric": card.metric, "direction": card.direction}
                                            for e in card.evidence])
              problems, citations = problems + ev.problems, ev.citations
@@ -1322,7 +1320,7 @@ index 2dc4a15..851014c 100644
          self.log(f"[{self.track}] run {row['try']}: {row['status']} {row['decision']} ({row['decision_reason']}); "
                   f"LLM ${row['llm']['cost_usd']:.3f}")
          self.emit("try_end", attempt=row["try"], status=row["status"], decision=row["decision"], llm=row["llm"],
-@@ -217,10 +595,39 @@ class AgentLoopV2:
+@@ -217,10 +597,41 @@ class AgentLoopV2:
          if self.lit is not None and len(self.rows) < self.tries:
              self.lit.start_try(len(self.rows) + 1)  # a fresh 4 literature calls before the next run
          self.emit("step", step="propose")
@@ -1330,7 +1328,9 @@ index 2dc4a15..851014c 100644
 -        out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors")})
 +        out = {"headline": self._headline(row, ref, best), "ran_card": data["choice"],
 +               "review": {k: data[k] for k in ("verdict", "issues", "ranking_reason")},
-+               "before_the_run": epochs_line, **({"cards_dropped_by_code": dropped} if dropped else {})}
++               "before_the_run": epochs_line}
++        if dropped:  # the critic's card numbers count only the cards left: original index -> shown index
++            out.update(cards_dropped_by_code=dropped, reviewer_saw_as={i: j for j, i in enumerate(index)})
 +        out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors", "epochs",
 +                                            "curve")})
          out.update(scores=row["val"], runs_left=self.tries - len(self.rows))
@@ -1365,7 +1365,7 @@ index 2dc4a15..851014c 100644
  
      # ------------------------------------------------------------------ heat guard (GPU below MH3_MAX_GPU_C)
  
-@@ -310,16 +717,23 @@ class AgentLoopV2:
+@@ -310,16 +721,23 @@ class AgentLoopV2:
              stop.set()
              self._last_run_end = time.time()
          val = {k: v for k, v in (res.val or {}).items() if k != "per_image"} if res.val else None
@@ -1387,11 +1387,11 @@ index 2dc4a15..851014c 100644
              row.update(decision="failed", decision_reason=(res.error or "")[-600:], verdict=None)
          else:
              keep, reason = keep_change(val, ref)
-+            row["actual_iou_gain"] = round(val["iou_martensite"] - ref["iou_martensite"], 4)  # C4
++            row["actual_iou_gain"] = round(val["iou_martensite"] - ref["iou_martensite"], 6)  # C4
              row.update(decision="keep" if keep else "revert",
                         decision_reason=reason + (f" (vs kept run {best['try']})" if best else " (vs B0 mean over seeds)"),
                         verdict=verdict(card.model_dump(), ref, val, self.noise),
-@@ -331,31 +745,41 @@ class AgentLoopV2:
+@@ -331,31 +749,41 @@ class AgentLoopV2:
          if self.lit is not None:
              row["literature"] = self.lit.try_summary(t)
          row["llm"] = self.meter.since(self.calls0)
@@ -2055,7 +2055,7 @@ index 4b076e4..ccb63b9 100644
 +
 +Then write in a few lines: what the numbers show (each with its number), and the causes still open (ranked, with numbers for and against). End with one open question about the errors: where they sit, which fields they hit, or what those fields share. Pick the question whose answer would most change what you believe. A question about the errors, not a setting to try.
 diff --git a/src/mh3/agent/skills/critic.md b/src/mh3/agent/skills/critic.md
-index 9a18df0..5185afc 100644
+index 9a18df0..7380153 100644
 --- a/src/mh3/agent/skills/critic.md
 +++ b/src/mh3/agent/skills/critic.md
 @@ -1,12 +1,25 @@
@@ -2090,7 +2090,7 @@ index 9a18df0..5185afc 100644
 +
 +Call submit_review once with:
 +- **choice:** the number of the card to run, counted from zero as shown.
-+- **verdict:** "go" when the card you pick has no problem from the list. "revise" when every card has a problem. With "revise", set choice to the card closest to ready, or to minus one when no card is close.
++- **verdict:** "go" when the card you pick has no problem from the list. "revise" when every card has a problem. With "revise", set choice to the card closest to ready, or to minus one when no card is close. After one revision in a try, you must pick the card closest to ready.
 +- **issues:** the problems you found, one sentence each, naming the card number, the field and the problem. Leave it empty when no card has a problem.
 +- **ranking_reason:** one or two sentences on why the card you picked ranks above the others.
 diff --git a/src/mh3/agent/skills/failed-run.md b/src/mh3/agent/skills/failed-run.md
