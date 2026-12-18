@@ -670,6 +670,7 @@ class AgentLoopV2:
         if self.lit is not None:
             row["literature"] = self.lit.try_summary(t)
         row["llm"] = self.meter.since(self.calls0)
+        row["llm_by_step"] = self.meter.since(self.calls0, by="step")  # cost per step (G3)
         row["model_choices"] = self.router.log[self.routes0:]
         row["skills_used"], row["skills_missing"] = sorted(self.skills_used), sorted(self.skills_missing)
         row["wall_seconds"] = round(time.perf_counter() - self.t0, 1)

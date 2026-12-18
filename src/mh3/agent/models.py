@@ -140,20 +140,54 @@ class Router:
         return out
 
 
+STEPS = ("research_phase", "propose", "research", "critic", "analyse", "choose_model")
+ROLE_STEP = {"main": "propose", "researcher": "research", "critic": "critic", "analyst": "analyse"}
+
+
+def count_images(messages) -> int:
+    """Image content blocks in the messages sent with one call (LangChain, OpenAI and Anthropic block shapes,
+    also inside an Anthropic tool_result). An image re-sent with the history counts again: it is paid again."""
+    def blocks(content):
+        if isinstance(content, list):
+            for b in content:
+                if isinstance(b, dict):
+                    yield b
+                    yield from blocks(b.get("content"))
+    return sum(1 for batch in messages or [] for m in batch
+               for b in blocks(getattr(m, "content", None)) if b.get("type") in ("image", "image_url"))
+
+
 class UsageMeter(BaseCallbackHandler):
-    """Counts every chat-model call (main agent and sub-agents alike) with tokens, seconds and cost."""
+    """Counts every chat-model call (main agent and sub-agents alike) with role, step, tokens, seconds and cost.
+
+    Role and step come from the call's metadata `mh3_role` and `mh3_step`. LangChain merges the metadata as:
+    the model's own metadata (make_model sets mh3_role) over the invoke config's metadata over the calling
+    run's metadata (langchain_core 1.9.5, CallbackManager.configure). So the loop sets the step per agent run
+    with agent.invoke(..., {"metadata": {"mh3_role": role, "mh3_step": step}}); the model must not carry
+    mh3_step itself. A sub-agent invoked without its own mh3_step inherits the step of the agent whose tool
+    called it. No step at all: the role's usual step (ROLE_STEP), else "?". A step not in STEPS becomes "?".
+    """
 
     def __init__(self):
         self.calls: list[dict] = []
         self._t0: dict = {}
 
     def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kw):
-        self._t0[run_id] = (time.perf_counter(), (metadata or {}).get("mh3_role", "?"),
-                            (metadata or {}).get("ls_model_name") or (serialized or {}).get("kwargs", {}).get("model"))
+        md = metadata or {}
+        role = md.get("mh3_role", "?")
+        step = md.get("mh3_step") or ROLE_STEP.get(role, "?")
+        self._t0[run_id] = {"t0": time.perf_counter(), "role": role,
+                            "step": step if step in STEPS else "?",  # an unknown step is "?", never a new key
+                            "model": md.get("ls_model_name") or (serialized or {}).get("kwargs", {}).get("model"),
+                            "images": count_images(messages)}
+
+    def _start(self, run_id):
+        return self._t0.pop(run_id, None) or {"t0": time.perf_counter(), "role": "?", "step": "?", "model": None,
+                                              "images": 0}
 
     def on_llm_end(self, response, *, run_id, **kw):
-        t0, role, model = self._t0.pop(run_id, (time.perf_counter(), "?", None))
-        usage = {}
+        s = self._start(run_id)
+        model, usage = s["model"], {}
         try:
             msg = response.generations[0][0].message
             usage = msg.usage_metadata or {}
@@ -161,27 +195,44 @@ class UsageMeter(BaseCallbackHandler):
         except (AttributeError, IndexError):
             pass
         cache = usage.get("input_token_details") or {}
-        row = {"role": role, "model": model, "seconds": round(time.perf_counter() - t0, 2),
+        row = {"role": s["role"], "step": s["step"], "model": model, "seconds": round(time.perf_counter() - s["t0"], 2),
                "tokens_in": usage.get("input_tokens", 0), "tokens_out": usage.get("output_tokens", 0),
-               "cache_read": cache.get("cache_read", 0)}
+               "cache_read": cache.get("cache_read", 0), "images": s["images"]}
         p_in, p_out = PRICES.get(model, (0.0, 0.0))
         # shortcut: input_tokens already includes cache reads, priced here at the full rate (upper bound)
         row["cost_usd"] = round((row["tokens_in"] * p_in + row["tokens_out"] * p_out) / 1e6, 6)
         self.calls.append(row)
 
     def on_llm_error(self, error, *, run_id, **kw):
-        t0, role, model = self._t0.pop(run_id, (time.perf_counter(), "?", None))
-        self.calls.append({"role": role, "model": model, "seconds": round(time.perf_counter() - t0, 2),
+        s = self._start(run_id)
+        self.calls.append({"role": s["role"], "step": s["step"], "model": s["model"],
+                           "seconds": round(time.perf_counter() - s["t0"], 2), "images": s["images"],
                            "error": f"{type(error).__name__}: {error}"[:300]})
 
-    def since(self, start: int) -> dict:
+    def since(self, start: int, by: str | None = None) -> dict:
+        """Calls from index `start` on. by=None: totals plus per_call. by="step" (or another row key such as
+        "role"): {value: {"calls", "tokens_in", "tokens_out", "seconds", "cost_usd", "images"}} in order of
+        first use. Per-group cost is rounded to 6 decimals (the per-call precision) and the total to 5, so the
+        groups sum to the total within 1e-5 USD; failed calls count as calls."""
         rows = self.calls[start:]
+        if by is not None:
+            out: dict[str, dict] = {}
+            for r in rows:
+                g = out.setdefault(r.get(by) or "?", {"calls": 0, "tokens_in": 0, "tokens_out": 0, "seconds": 0.0,
+                                                      "cost_usd": 0.0, "images": 0})
+                g["calls"] += 1
+                for k in ("tokens_in", "tokens_out", "seconds", "cost_usd", "images"):
+                    g[k] += r.get(k, 0)
+            for g in out.values():
+                g["seconds"], g["cost_usd"] = round(g["seconds"], 2), round(g["cost_usd"], 6)
+            return out
         return {"calls": len(rows), "errors": sum(1 for r in rows if "error" in r),
                 "tokens_in": sum(r.get("tokens_in", 0) for r in rows),
                 "tokens_out": sum(r.get("tokens_out", 0) for r in rows),
                 "seconds": round(sum(r["seconds"] for r in rows), 1),
                 "cost_usd": round(sum(r.get("cost_usd", 0.0) for r in rows), 5),
                 "models": sorted({r["model"] for r in rows if r.get("model")}),
+                "images": sum(r.get("images", 0) for r in rows),
                 "per_call": rows}
 
 

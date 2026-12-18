@@ -37,6 +37,8 @@ class FakeToolModel(GenericFakeChatModel):
         if msg.tool_calls:
             yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=[
                 {"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": 0} for c in msg.tool_calls]))
+        if msg.usage_metadata:  # tokens of a priced fake call (test_row_has_cost_per_step)
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", usage_metadata=msg.usage_metadata))
 
 
 def call(name, args, i=0):
@@ -979,3 +981,28 @@ def test_b2_has_no_choose_model(tmp_path, summary):
     assert all(choice not in b3._skills(r) for r in ("researcher", "analyst", "critic"))
     assert "Model use per role" not in b2._state() and "Model use per role" in b3._state()
     assert b2.router.choose("researcher", "claude-opus-5-5", "r").startswith("Not done.")
+
+
+# ---------------------------------------------------------------------- v3: cost per step (Task 14)
+
+
+def test_row_has_cost_per_step(tmp_path, summary):
+    from mh3._deps import read_rows
+    from mh3.agent.models import STEPS
+    usage = {"input_tokens": 1000, "output_tokens": 100, "total_tokens": 1100}
+    per_role = {"main": [[call("run_experiment", card(), 0), call("finish", {"summary": "s"}, 1)]], "critic": [go()]}
+    runs = {r: [[m.model_copy(update={"usage_metadata": usage}) for m in msgs] for msgs in v]
+            for r, v in per_role.items()}
+
+    def factory(name, role, meter):  # a priced model name, so every call costs more than 0
+        return FakeToolModel(messages=iter(runs[role].pop(0) + [AIMessage(content="done", usage_metadata=usage)]),
+                             callbacks=[meter], streaming=True,
+                             metadata={"mh3_role": role, "ls_model_name": "claude-sonnet-5-5"})
+    make_v2(tmp_path, summary, factory, fake_runner(0.82)).run_track()
+    row = read_rows("B2", str(tmp_path / "res"))[0]
+    by_step = row["llm_by_step"]
+    assert {"propose", "critic"} <= set(by_step) and set(by_step) <= set(STEPS)
+    assert len([s for s in by_step.values() if s["cost_usd"] > 0]) >= 2
+    total = row["llm"]["cost_usd"]
+    assert total > 0 and sum(s["cost_usd"] for s in by_step.values()) == pytest.approx(total, abs=1e-5)
+    assert sum(s["calls"] for s in by_step.values()) == row["llm"]["calls"]

@@ -1,6 +1,12 @@
 """Router (model choice per role) and UsageMeter (cost per call) on their own: no API key, no network."""
 
+import json
+import uuid
+
 import pytest
+from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, LLMResult
 
 from mh3.agent.models import LADDER, Router, UsageMeter
 
@@ -143,3 +149,150 @@ def test_stats_have_no_scores():
     r.note("researcher", "claude-sonnet-5-5", rejected_cards=1, calls_used=2, limit=10)
     words = [w.lower() for w in _all_keys_and_strings(r.stats())]
     assert words and not any(bad in w for w in words for bad in ("iou", "score", "frac_mae", "val"))
+
+
+# ---------------------------------------------------------------- UsageMeter steps and images (Task 14, G3)
+
+PNG = "iVBORw0KGgo="
+
+
+def result(tin, tout, model="claude-sonnet-5-5"):
+    msg = AIMessage(content="ok", usage_metadata={"input_tokens": tin, "output_tokens": tout,
+                                                  "total_tokens": tin + tout},
+                    response_metadata={"model_name": model})
+    return LLMResult(generations=[[ChatGeneration(message=msg)]])
+
+
+def fake_call(meter, metadata, tin=1000, tout=100, model="claude-sonnet-5-5", messages=None, error=None):
+    rid = uuid.uuid4()
+    meter.on_chat_model_start({}, messages or [[HumanMessage(content="hi")]], run_id=rid,
+                              metadata={**metadata, "ls_model_name": model})
+    if error:
+        meter.on_llm_error(error, run_id=rid)
+    else:
+        meter.on_llm_end(result(tin, tout, model), run_id=rid)
+
+
+def test_step_from_metadata():
+    m = UsageMeter()
+    fake_call(m, {"mh3_role": "researcher", "mh3_step": "research_phase"})
+    fake_call(m, {"mh3_role": "main"})  # no step given: the role's usual step
+    fake_call(m, {"mh3_role": "analyst"})
+    fake_call(m, {})  # nothing known
+    fake_call(m, {"mh3_role": "critic", "mh3_step": "critic"}, error=TimeoutError("slow"))
+    assert [r["step"] for r in m.calls] == ["research_phase", "propose", "analyse", "?", "critic"]
+    assert m.calls[-1]["error"].startswith("TimeoutError") and m.calls[-1]["role"] == "critic"
+    assert m.calls[0]["cost_usd"] == pytest.approx((1000 * 2.0 + 100 * 10.0) / 1e6)
+
+
+def test_images_counted():
+    m = UsageMeter()
+    img_lc = {"type": "image", "base64": PNG, "mime_type": "image/png"}
+    img_url = {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{PNG}"}}
+    img_anthropic = {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}}
+    msgs = [[HumanMessage(content=[{"type": "text", "text": "two error maps"}, img_lc, img_url]),
+             AIMessage(content="looking"),
+             ToolMessage(content=[{"type": "text", "text": "map"}, img_anthropic], tool_call_id="t1"),
+             HumanMessage(content=[{"type": "tool_result", "tool_use_id": "t2", "content": [img_anthropic]}])]]
+    fake_call(m, {"mh3_role": "analyst", "mh3_step": "analyse"}, messages=msgs)
+    fake_call(m, {"mh3_role": "analyst", "mh3_step": "analyse"}, messages=msgs, error=ValueError("x"))
+    fake_call(m, {"mh3_role": "analyst", "mh3_step": "analyse"})
+    assert [r["images"] for r in m.calls] == [4, 4, 0]
+    assert m.since(0)["images"] == 8 and m.since(0, by="step")["analyse"]["images"] == 8
+
+
+def test_since_without_by_is_unchanged():
+    m = UsageMeter()
+    fake_call(m, {"mh3_role": "main", "mh3_step": "propose"}, 1234, 567, "claude-opus-5-5")
+    fake_call(m, {"mh3_role": "critic", "mh3_step": "critic"}, 333, 77)
+    fake_call(m, {"mh3_role": "critic", "mh3_step": "critic"}, error=RuntimeError("boom"))
+    s = m.since(1)
+    assert set(s) == {"calls", "errors", "tokens_in", "tokens_out", "seconds", "cost_usd", "models", "per_call",
+                      "images"}
+    assert (s["calls"], s["errors"], s["tokens_in"], s["tokens_out"]) == (2, 1, 333, 77)
+    assert s["cost_usd"] == round((333 * 2.0 + 77 * 10.0) / 1e6, 5) and s["models"] == ["claude-sonnet-5-5"]
+    assert s["per_call"] == m.calls[1:] and isinstance(s["seconds"], float)
+
+
+def test_since_by_step_sums_to_total():
+    m = UsageMeter()
+    for i, (role, step) in enumerate([("researcher", "research_phase"), ("main", "propose"),
+                                      ("researcher", "research"), ("critic", "critic"), ("analyst", "analyse"),
+                                      ("main", "choose_model"), ("main", "propose"), ("critic", "critic")]):
+        fake_call(m, {"mh3_role": role, "mh3_step": step}, 1003 + 37 * i, 91 + 13 * i,
+                  ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"][i % 3])
+    fake_call(m, {"mh3_role": "critic", "mh3_step": "critic"}, error=RuntimeError("boom"))
+    total, steps = m.since(0), m.since(0, by="step")
+    assert list(steps) == ["research_phase", "propose", "research", "critic", "analyse", "choose_model"]
+    assert set(steps["critic"]) == {"calls", "tokens_in", "tokens_out", "seconds", "cost_usd", "images"}
+    assert steps["critic"]["calls"] == 3 and steps["propose"]["calls"] == 2
+    for k in ("calls", "tokens_in", "tokens_out", "images"):
+        assert sum(s[k] for s in steps.values()) == total[k]
+    # per-step costs are rounded to 6 decimals (the per-call precision), the total to 5: they agree within 1e-5
+    assert sum(s["cost_usd"] for s in steps.values()) == pytest.approx(total["cost_usd"], abs=1e-5)
+    later = m.since(4, by="step")  # only the calls from row 4 on, like since(start) without by
+    assert "research" not in later and later["critic"]["calls"] == 2
+
+
+class FakeToolModel(GenericFakeChatModel):
+    """Copied from tests/test_agent.py: a streaming fake that also emits tool calls."""
+    streaming: bool = False
+
+    def bind_tools(self, tools, **kw):
+        return self
+
+    def _stream(self, messages, stop=None, run_manager=None, **kw):
+        from langchain_core.messages import AIMessageChunk
+        from langchain_core.outputs import ChatGenerationChunk
+        msg = next(self.messages)
+        words = msg.content.split(" ") if msg.content else []
+        for i, w in enumerate(words):
+            chunk = ChatGenerationChunk(message=AIMessageChunk(content=w + (" " if i < len(words) - 1 else "")))
+            if run_manager:
+                run_manager.on_llm_new_token(chunk.text, chunk=chunk)
+            yield chunk
+        if msg.tool_calls:
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=[
+                {"name": c["name"], "args": json.dumps(c["args"]), "id": c["id"], "index": 0} for c in msg.tool_calls]))
+
+
+def _call(name, i):
+    return AIMessage(content="", tool_calls=[{"name": name, "args": {}, "id": f"c{i}", "type": "tool_call"}])
+
+
+def test_create_agent_calls_tagged_with_step():
+    """The loop sets the step per agent run through the invoke config; nested sub-agents set their own.
+    Every expected step differs from the role's default step, so the tags come from the configs."""
+    pytest.importorskip("langchain")
+    from langchain.agents import create_agent
+    from langchain_core.tools import tool
+
+    meter = UsageMeter()
+
+    def model(role, msgs):  # like make_model: the meter and mh3_role sit on the model itself
+        return FakeToolModel(messages=iter(msgs), callbacks=[meter], streaming=True, metadata={"mh3_role": role})
+
+    def researcher(cfg):
+        agent = create_agent(model("researcher", [AIMessage(content="two papers read")]), [])
+        return agent.invoke({"messages": [{"role": "user", "content": "read"}]}, cfg)["messages"][-1].text
+
+    @tool
+    def ask_with_step() -> str:
+        """Ask the researcher; the loop passes the sub-agent's own step."""
+        return researcher({"metadata": {"mh3_role": "researcher", "mh3_step": "research_phase"}})
+
+    @tool
+    def ask_without_step() -> str:
+        """Ask the researcher without a config: the caller's step is inherited."""
+        return researcher(None)
+
+    main = create_agent(model("main", [_call("ask_with_step", 0), _call("ask_without_step", 1),
+                                       AIMessage(content="done")]), [ask_with_step, ask_without_step])
+    main.invoke({"messages": [{"role": "user", "content": "go"}]},
+                {"metadata": {"mh3_role": "main", "mh3_step": "choose_model"}})
+    assert [(r["role"], r["step"]) for r in meter.calls] == [
+        ("main", "choose_model"), ("researcher", "research_phase"), ("main", "choose_model"),
+        ("researcher", "choose_model"),  # no mh3_step in the sub-agent's config: it inherits the caller's step
+        ("main", "choose_model")]
+    assert list(meter.since(0, by="step")) == ["choose_model", "research_phase"]
+    assert meter.since(0, by="step")["research_phase"]["calls"] == 1
