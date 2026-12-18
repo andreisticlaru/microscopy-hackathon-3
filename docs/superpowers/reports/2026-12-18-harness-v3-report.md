@@ -29,18 +29,18 @@ Branch `feat/t5-t7-harness-v1-3`, draft PR #57 into `dev` ("Part of #21"). All 1
 | 13 | Literature tool fixes | 8d33f4c |
 | 14 | Cost per step, version registry entry | 454779d, 0bdb4bf |
 | 15 | Corrected analysis docs, packet replay records, guide | 1933ac7, 5bd2b5e, 29976ec, 2fa1e47 |
-| after review | v1 card schema kept (loop v2 uses `CardV3`), one revise per try then the critic must pick, exact gain, registry entry rebuilt | e223b42, b9c6042 |
+| after review | v1 card schema kept (loop v2 uses `CardV3`), one revise per try then the critic must pick, exact gain, registry entry rebuilt | 182a236, 53e377d |
 
 Every task was built test first by an Opus sub-agent. Tasks 1 to 13 and the parts of 12 and 14 had a separate Opus reviewer. The fixes from those reviews are in the commits above, except the points listed in section 7.
 
-Tests on the final code state (`tests/test_agent.py test_card.py test_models.py test_skills.py test_briefing.py test_memory.py test_literature.py test_registry.py`, at b9c6042), last lines of `pytest -q`:
+Tests on the final code state (`tests/test_agent.py test_card.py test_models.py test_skills.py test_briefing.py test_memory.py test_literature.py test_registry.py`, at 53e377d), last lines of `pytest -q`:
 
 ```
 .....                                                                    [100%]
 230 passed in 42.65s
 ```
 
-Full suite: `310 passed in 430.29s` on the same code as e223b42 (the build worktree, before the registry and the docs commits were added; those add `tests/test_registry.py`, 4 tests, which is in the run above).
+Full suite: `310 passed in 430.29s` on the same code as 182a236 (the build worktree, before the registry and the docs commits were added; those add `tests/test_registry.py`, 4 tests, which is in the run above).
 
 The baseline before this work was 110 passed.
 
@@ -148,7 +148,7 @@ Found by the last reviews. Not fixed, for lack of time. The first two matter for
 
 1. **Resume refills the literature budget of the interrupted try.** After a crash inside a try, the rerun gets a fresh 4 calls (`loop_v2.py`, `run_track`, `lit.start_try`). The research phase is safe. If a run crashes mid-try, note it in the hand-in.
 2. **A dead or slow network makes the research phase very slow.** One literature search can take minutes before it gives up, and the phase has 12 calls. Check that the hub reaches the literature sources before you start (one `search_papers` call), or the phase can cost an hour before try 1.
-3. **Loop v1 on this branch reads the v3 skills.** Its card schema is back to the v1 form (e223b42), but exact reproduction of the 17 Dec runs still needs commit `3923a17`.
+3. **Loop v1 on this branch reads the v3 skills.** Its card schema is back to the v1 form (182a236), but exact reproduction of the 17 Dec runs still needs commit `3923a17`.
 4. **Tell the team about the 12 literature calls.** The research phase has its own budget of 12 calls per track. CLAUDE.md lists "4 calls per try" as a team decision.
 5. **Sub-agent prompts name the track.** The state text starts with "Track B2." or "Track B3." and the critic and analyst see it. One token differs between the arms.
 6. **Paper text without a data mark** in three places of the literature tool: titles and abstract snippets in search results, table captions in the read header, and the "closest sentence" in a rejected card's reply.
