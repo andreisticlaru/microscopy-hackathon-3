@@ -65,3 +65,50 @@ def test_one_job_at_a_time(worker):
     with pytest.raises(urllib.error.HTTPError) as e:
         remote._call(url + "/run", tok, {"config": {}, "track": "B2"})
     assert e.value.code == 409
+
+
+def test_weights_come_back_and_paths_are_refused(worker, tmp_path):
+    run = tmp_path / "gpu" / "runs" / "r1"
+    run.mkdir(parents=True)
+    (run / "weights.pt").write_bytes(b"w" * 3_000_000)
+    (tmp_path / "gpu" / "weights.pt").write_bytes(b"outside runs/")
+    assert remote.fetch_weights("r1", str(tmp_path)) == 3_000_000
+    assert (tmp_path / "weights.pt").read_bytes() == b"w" * 3_000_000
+    for bad in ("..", "../runs/r1", "nope", ""):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            remote.fetch_weights(bad, str(tmp_path))
+        assert e.value.code == 404
+
+
+def test_watch_shows_settings_progress_and_score(tmp_path):
+    run = tmp_path / "runs" / "B3-x"
+    out = []
+    remote.watch(str(tmp_path), out.append, 0, rounds=1)
+    run.mkdir(parents=True)
+    (run / "job.json").write_text('{"actor": "agent-B3", "seed": 1, "idea": "smaller windows"}')
+    (run / "config.json").write_text('{"crop": 256}')
+    (run / "train.log").write_text("epoch 7 steps 70 loss 0.2 t 9/480s\n")
+    (run / "result.json").write_text('{"status": "ok", "val": {"iou_martensite": 0.81, "frac_mae_pp": 1.2}}')
+    seen = []
+    monkey = iter([None])
+    real = remote.glob.glob
+    remote.glob.glob = lambda p: [] if p.endswith("result.json") and next(monkey, 1) is None else real(p)
+    try:
+        remote.watch(str(tmp_path), seen.append, 0, rounds=2)
+    finally:
+        remote.glob.glob = real
+    text = "\n".join(seen)
+    assert all(x in text for x in ("agent-B3", "'crop': 256", "smaller windows", "epoch 7", "0.81"))
+    assert text.count("finished: ok") == 1
+
+
+def test_link_is_read_from_the_saved_notebook(tmp_path):
+    import sys
+    sys.path.insert(0, "scripts")
+    import colab
+    nb, token = tmp_path / "n.ipynb", "x" * 22
+    nb.write_text(json.dumps({"cells": [{"outputs": []}, {"outputs": [{"text": [
+        "worker\n", "MH3_REMOTE_GPU=https://a-b.trycloudflare" + ".com\n", f"MH3_REMOTE_TOKEN={token}\n"]}]}]}))
+    assert colab.link(str(nb)) == ("https://a-b.trycloudflare" + ".com", token)
+    nb.write_text('{"cells": [{"outputs": []}]}')
+    assert colab.link(str(nb)) is None

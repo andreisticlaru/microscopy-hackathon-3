@@ -21,6 +21,7 @@ import glob
 import hmac
 import json
 import os
+import shutil
 import threading
 import time
 import urllib.error
@@ -130,7 +131,22 @@ def make_handler(worker):
                 pos = int(dict(p.split("=", 1) for p in query.split("&") if "=" in p).get("pos", 0))
                 st = worker.status(path[5:], pos)
                 return self._json(st) if st else self._json({"error": "no such job"}, 404)
+            if path.startswith("/weights/"):
+                return self._weights(path[len("/weights/"):])
             self._json({"error": "not found"}, 404)
+
+        def _weights(self, run_id):
+            """The weights of one finished run. run_id must be a folder that exists in runs/, never a path."""
+            runs = os.path.join(worker.results_dir, "runs")
+            f = os.path.join(runs, run_id, "weights.pt")
+            if run_id not in (os.listdir(runs) if os.path.isdir(runs) else []) or not os.path.isfile(f):
+                return self._json({"error": "no weights for this run"}, 404)
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(os.path.getsize(f)))
+            self.end_headers()
+            with open(f, "rb") as fh:
+                shutil.copyfileobj(fh, self.wfile)
 
         def do_POST(self):
             if not self._authed():
@@ -167,6 +183,20 @@ def _call(url, token, data=None, timeout=60):
 def remote_health(url=None, token=None):
     return _call((url or os.environ["MH3_REMOTE_GPU"]).rstrip("/") + "/health",
                  token or os.environ["MH3_REMOTE_TOKEN"])
+
+
+def fetch_weights(run_id, run_dir):
+    """Download a run's weights.pt into run_dir. Called after a run, never inside it, so run times stay comparable."""
+    url, token = os.environ["MH3_REMOTE_GPU"].rstrip("/"), os.environ["MH3_REMOTE_TOKEN"]
+    path = os.path.join(run_dir, "weights.pt")
+    req = urllib.request.Request(f"{url}/weights/{run_id}", headers={"X-Token": token})
+    with urllib.request.urlopen(req, timeout=120) as r, open(path + ".part", "wb") as fh:
+        shutil.copyfileobj(r, fh)
+        want = int(r.headers["Content-Length"])
+    if os.path.getsize(path + ".part") != want:
+        raise OSError(f"{run_id}: the download is incomplete")
+    os.replace(path + ".part", path)
+    return want
 
 
 def remote_runner(config, track, seed=0, idea="", sources=(), actor="human", results_dir=None,
@@ -215,6 +245,41 @@ def remote_runner(config, track, seed=0, idea="", sources=(), actor="human", res
                      r["error"], local or "")
 
 
+def watch(results_dir, out=print, poll_s=5.0, rounds=None):
+    """Show in the notebook what the worker trains: each job's settings, its progress and its score. Read-only."""
+    runs, shown, scored, last = os.path.join(results_dir, "runs"), set(), set(), {}
+    for d in glob.glob(os.path.join(runs, "*", "result.json")):  # runs that ended before we started watching
+        shown.add(os.path.dirname(d))
+        scored.add(os.path.dirname(d))
+    out(f"watching {runs} ({len(scored)} finished runs). Stopping this cell does not stop the worker.")
+    while rounds is None or rounds > 0:
+        rounds = None if rounds is None else rounds - 1
+        for d in sorted(glob.glob(os.path.join(runs, "*"))):
+            try:
+                if d not in shown:
+                    job = json.load(open(os.path.join(d, "job.json"), encoding="utf-8"))
+                    cfg = json.load(open(os.path.join(d, "config.json"), encoding="utf-8"))
+                    out(f"\n=== {os.path.basename(d)} | started by {job.get('actor')} | seed {job.get('seed')}\n"
+                        f"    {cfg}\n    why: {job.get('idea') or '-'}")
+                    shown.add(d)
+                if d in scored:
+                    continue
+                with open(os.path.join(d, "train.log"), encoding="utf-8", errors="replace") as fh:
+                    lines = [x.strip() for x in fh if x.startswith("epoch")]
+                if lines and lines[-1] != last.get(d):
+                    last[d] = lines[-1]
+                    out("    " + lines[-1])
+                if os.path.exists(os.path.join(d, "result.json")):
+                    r = json.load(open(os.path.join(d, "result.json"), encoding="utf-8"))
+                    v = r.get("val") or {}
+                    out(f"    finished: {r.get('status')}, martensite IoU {v.get('iou_martensite')}, "
+                        f"fraction error {v.get('frac_mae_pp')} pp")
+                    scored.add(d)
+            except (OSError, ValueError):
+                pass  # a file that is not there yet or half written: next round
+        time.sleep(poll_s)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -222,7 +287,11 @@ def main():
     s.add_argument("--port", type=int, default=8800)
     s.add_argument("--token", required=True)
     s.add_argument("--results-dir", default=os.environ.get("MH3_RESULTS", "results"))
+    w = sub.add_parser("watch", help="show what the worker trains, live (for a notebook cell)")
+    w.add_argument("--results-dir", required=True)
     a = ap.parse_args()
+    if a.cmd == "watch":
+        return watch(a.results_dir, out=lambda x: print(x, flush=True))
     serve(a.port, a.token, a.results_dir)
     print(f"remote GPU worker on 127.0.0.1:{a.port}, results in {a.results_dir}", flush=True)
     threading.Event().wait()
