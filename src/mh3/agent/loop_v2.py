@@ -21,11 +21,11 @@ from mh3.agent.card import Critique, HypothesisCard, card_config, verdict
 from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_mean, best_kept, error_pattern,
                             noise_band)
 from mh3.agent.models import Router, UsageMeter, make_model
+from mh3.agent.skills_wiring import check_skills, load_manifest
 from mh3.config import B0_CONFIG, keep_change
 
 MAIN_CALLS = 80  # cost guard for one track (about 20 model turns per run), not a research limit
 SUB_CALLS = {"researcher": 10, "critic": 3}
-SKILLS_BY_ROLE = {"main": ["research", "propose", "analyse"], "researcher": ["research"], "critic": ["critic"]}
 
 
 class AgentLoopV2:
@@ -47,13 +47,16 @@ class AgentLoopV2:
         self.summary_path = summary_path
         self.system = _read(BRIEFING)
         self.skills_dir = skills_dir
-        self.skills_used, self.skills_missing = set(), set()
+        self.manifest = load_manifest(skills_dir)  # which skill goes to which role (skills/manifest.json)
+        if problems := check_skills(self.manifest, skills_dir):
+            raise RuntimeError("skill wiring is broken, fix skills/manifest.json:\n- " + "\n- ".join(problems))
+        self.skills_used, self.skills_missing = set(), set()  # missing: in the manifest but not loaded
         self.cooldown_s, self._last_run_end = cooldown_s, 0.0  # pause between runs, so the GPU/CPU cools down
         self.max_gpu_c = max_gpu_c  # None: no heat guard (tests); scripts set it, default 68 C
 
     def _skills(self, role):
         texts = []
-        for name in SKILLS_BY_ROLE[role]:
+        for name in self.manifest["always"][role]:
             path = os.path.join(self.skills_dir, f"{name}.md")
             if os.path.exists(path):
                 texts.append(_read(path))
