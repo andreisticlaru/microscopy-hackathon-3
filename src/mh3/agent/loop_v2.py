@@ -4,7 +4,8 @@ the fixed pipeline.
 Before try 1 the researcher runs once alone (the research phase, its own 12 literature calls) and writes a brief.
 The main ReAct agent keeps one session for the whole track and decides its own order. It reaches the literature
 only through the researcher (ask_researcher), runs experiments (run_experiment: code checks, then the critic),
-and asks the analyst what the errors of a run show (analyse_run). Each sub-agent is a fresh, short agent with
+and asks the analyst what the errors of a run show (analyse_run; the analyst sees the error maps of the worst
+fields as images, with per-field facts). Each sub-agent is a fresh, short agent with
 its own call limit and its own model from the Router (B2: one model for every role; B3: one per role), so B2
 and B3 differ only in the model per role.
 A per-track memory file (memory.py) holds the literature notes, analyses and decisions. It goes into every
@@ -60,6 +61,14 @@ SPEED_TABLE = "speed_table.json"  # scripts/speed_table.py, in the platform's fo
 KINDS = {"method": "This is a method question: it asks how a training setting or method behaves in general.",
          "error": "This is an error question: it starts from an error seen in a run.",
          "phase": "This is the research phase before the first run. Its notes go to every later prompt of this track."}
+
+
+def _printable(content):
+    """A message for the trace: text as is, an image block as a short placeholder."""
+    if isinstance(content, str):
+        return content
+    return "\n\n".join(f"[image {str(b.get('mime_type', '')).split('/')[-1]}, {len(b.get('data', '')) * 3 // 4} bytes]"
+                        if b.get("type") == "image" else str(b.get("text", "")) for b in content)
 
 
 class ResearchQuestion(BaseModel):
@@ -136,7 +145,7 @@ class AgentLoopV2:
                              system_prompt="\n\n".join([self.system, *self._skills(role)]),
                              middleware=[ModelCallLimitMiddleware(run_limit=calls, exit_behavior="end"),
                                          ModelRetryMiddleware(max_retries=2), *(middleware or [])])
-        self.emit("prompt", role=role, step=step, text=content)
+        self.emit("prompt", role=role, step=step, text=_printable(content))  # never base64 image data in the trace
         cfg = {"recursion_limit": 4 * calls + 10, "metadata": {"mh3_role": role, "mh3_step": step}}
         if self.tracer:
             cfg["callbacks"] = [self.tracer]
@@ -276,16 +285,27 @@ class AgentLoopV2:
             f"{p['id']:>5}  {p['iou_martensite']:.3f}  {p['frac_gt']:.3f}  {p['frac_pred']:.3f}" for p in per)
 
     def _analyst_content(self, row):
-        """The analyst's message for one run: text only for now (Task 8 adds the error maps as images)."""
+        """The analyst's message for one run: a text block (state with the notes, the run's numbers, the task), then
+        the per-field facts and the error maps of the worst fields from field_facts.analyst_content. A failed run or
+        a run without maps gets text only, and the text says the maps are missing (Review Focus 4)."""
+        from mh3.agent.field_facts import analyst_content, b0_run_dir, field_facts, load_val_images
         facts = {k: row.get(k) for k in ("try", "change", "hypothesis", "status", "val", "decision",
                                          "decision_reason", "verdict", "errors", "epochs", "expected_epochs", "curve")}
-        return "\n\n".join([
+        per = row.get("per_image") or []
+        run_dir = row.get("run_dir") or (os.path.join(self._results_root(), "runs", row["run_id"])
+                                         if row.get("run_id") else None)
+        blocks = analyst_content(run_dir if run_dir and os.path.isdir(run_dir) else None,
+                                 b0_run_dir(self.summary_path, self._results_root()),
+                                 field_facts(load_val_images([p["id"] for p in per]) if per else {}, per))
+        maps = any(b.get("type") == "image" for b in blocks)
+        head = "\n\n".join([
             self._state(),
             f"Run {row['try']} to analyse, as computed by code:\n{json.dumps(facts, indent=1, default=str)}",
-            "Per-field scores: every validation field of this run, worst first:\n"
-            + (self._fields_text(row) or "none (the run failed)"),
+            "The per-field facts of this run and the error maps of its worst fields follow." if maps else
+            "The error maps are missing for this run (it failed or left no maps), so the numbers are all there is.",
             "Say what the errors of this run show and what could cause them. Report errors, not settings: name no "
             "setting and no value to try next. End with the open question about the errors. Call submit_analysis once."])
+        return [{"type": "text", "text": head}, *blocks]
 
     def _analyse(self, run):
         row = next((r for r in self.rows if r["try"] == run), None)
@@ -509,12 +529,12 @@ class AgentLoopV2:
         return (f"expected epochs in the 8 minutes: {n if n is not None else 'not measured for this combination'} "
                 f"(B0: {m if m is not None else 'not measured'})")
 
+    def _results_root(self):
+        return self.results_dir or os.environ.get("MH3_RESULTS", os.path.join(REPO, "results"))
+
     def _run_dir(self, res):
         """Where the runner left the run: its own run_dir, else <results_dir>/runs/<run_id>."""
-        if getattr(res, "run_dir", ""):
-            return res.run_dir
-        root = self.results_dir or os.environ.get("MH3_RESULTS", os.path.join(REPO, "results"))
-        return os.path.join(root, "runs", res.run_id)
+        return getattr(res, "run_dir", "") or os.path.join(self._results_root(), "runs", res.run_id)
 
     # ------------------------------------------------------------------ heat guard (GPU below MH3_MAX_GPU_C)
 
@@ -611,6 +631,7 @@ class AgentLoopV2:
                "actor": f"agent-{self.track}", "human_minutes": 0, "run_id": res.run_id, "status": res.status,
                "val": val, "gpu_seconds": res.gpu_seconds, "change": change, "config": config,
                "epochs": curve["epochs"] if curve else None, "curve": curve,
+               "run_dir": self._run_dir(res) if res.run_id else None,
                "card": card.model_dump(), "hypothesis": card.hypothesis, "sources": sources, "citations": citations,
                "critique": self.critiques, "rejected_cards": self.rejected,
                "analyses": self.analyses}  # the analyst's answers on earlier runs, made while this run was planned

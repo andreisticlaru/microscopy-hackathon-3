@@ -748,3 +748,93 @@ def test_speed_table_of_another_gpu_is_not_used(tmp_path):
     loop = make_v2(tmp_path, str(p), script({}), fake_runner(0.82))
     from mh3.config import B0_CONFIG
     assert loop._epochs_line(B0_CONFIG) == "expected epochs: not measured on this platform"
+
+
+# ---------------------------------------------------------------------- v3: the analyst sees error maps (Task 8)
+
+
+def write_map(folder, sid="a", colour=(200, 30, 30)):
+    import os
+    from PIL import Image
+    os.makedirs(folder, exist_ok=True)
+    Image.new("RGB", (8, 8), colour).save(os.path.join(folder, f"{sid}.png"))
+
+
+def map_runner(iou, results_dir, status="ok"):
+    """fake_runner whose run leaves error_maps_val/a.png, like the runner's scoring step (a failed run leaves none)."""
+    import os
+    inner = fake_runner(iou)
+
+    def run(config, track, seed=0, **kw):
+        res = inner(config, track, seed, **kw)
+        run_id = f"r{len(inner.seen)}"
+        if status != "ok":
+            return RunResult(run_id, "failed", None, 10.0, 12.0, "CUDA error: out of memory", "")
+        write_map(os.path.join(results_dir, "runs", run_id, "error_maps_val"))
+        return RunResult(run_id, res.status, res.val, res.gpu_seconds, res.wall_seconds, None, "")
+    run.seen = inner.seen
+    return run
+
+
+def recording(per_role, seen):
+    """script() whose models also record every message list the model is called with."""
+    from langchain_core.callbacks import BaseCallbackHandler
+    inner = script(per_role)
+
+    class Rec(BaseCallbackHandler):
+        def __init__(self, role):
+            self.role = role
+
+        def on_chat_model_start(self, serialized, messages, **kw):
+            seen.append((self.role, messages[0]))
+
+    def factory(name, role, meter):
+        m = inner(name, role, meter)
+        m.callbacks = [meter, Rec(role)]
+        return m
+    return factory
+
+
+def analyse_main():
+    return [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
+
+
+def test_analyst_gets_error_maps(tmp_path):
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    res = tmp_path / "res"
+    write_map(str(res / "runs" / "b0run" / "error_maps_val"), colour=(30, 30, 200))
+    summary = tmp_path / "b0.json"
+    summary.write_text(json.dumps({**B0, "run_ids": ["b0run", "b0run2"]}))
+    seen, tracer = [], Tracer(str(tmp_path / "t.txt"))
+    make_v2(tmp_path, str(summary), recording({"main": [analyse_main()], "critic": [go()], "analyst": [analysis()]},
+                                              seen), map_runner(0.82, str(res)), tracer=tracer).run_track()
+    human = [m for role, msgs in seen if role == "analyst" for m in msgs if m.type == "human"][0]
+    blocks = human.content
+    # callbacks see image blocks in the OpenAI form (image_url with a data URL); both carry the same base64
+    images = [b for b in blocks if b.get("type") in ("image", "image_url")]
+    texts = [b["text"] for b in blocks if b.get("type") == "text"]
+    assert len(images) == 2 and len(texts) == 2  # this run's map and B0's map of field a
+    assert "Run 1 to analyse" in texts[0] and "Images in order: 1 = field a, this run; 2 = field a, B0" in texts[1]
+    assert "Notes so far" in texts[0] and "name no setting" in texts[0]
+    # the images go to the analyst only: not into the trace file, the main agent, memory or the logbook
+    data = images[0].get("data") or images[0]["image_url"]["url"].split(",", 1)[1]
+    assert len(data) > 50
+    trace = (tmp_path / "t.txt").read_text(encoding="utf-8")
+    assert data not in trace and "[image png," in trace
+    main_msgs = [m for role, msgs in seen if role == "main" for m in msgs]
+    assert all(data not in str(m.content) for m in main_msgs)
+    assert data not in open(TrackMemory.for_track(str(res), "B2").path, encoding="utf-8").read()
+    assert data not in (res / "logbook" / "B2.jsonl").read_text(encoding="utf-8")
+
+
+def test_analyst_text_only_after_a_failed_run(tmp_path, summary):
+    """Review Focus 4: a failed run leaves no error maps; the analyst gets text only and is told so."""
+    seen = []
+    make_v2(tmp_path, summary, recording({"main": [analyse_main()], "critic": [go()], "analyst": [analysis()]}, seen),
+            map_runner(0.82, str(tmp_path / "res"), status="failed")).run_track()
+    human = [m for role, msgs in seen if role == "analyst" for m in msgs if m.type == "human"][0]
+    assert all(b.get("type") == "text" for b in human.content)
+    text = "\n".join(b["text"] for b in human.content)
+    assert "error maps are missing" in text and "CUDA error" in text
+    assert "B0 error maps are not available on this platform." in text  # the summary names no B0 run dirs
