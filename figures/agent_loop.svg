@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1800" width="2400" height="1800" font-family="'Segoe UI','Noto Sans',Arial,sans-serif" fill="#14241d" text-anchor="middle">
+  <!-- The agent loop as built (harness v3.0.0): src/mh3/agent/loop_v2.py. Styled after the figure in the challenge proposal. -->
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="30" markerHeight="30" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#47695a"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="30" markerHeight="30" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" fill="#426b9b"/></marker>
+    <style>
+      .io{fill:#f1f3f2;stroke:#a5b8b0;stroke-width:3} .llm{fill:#deece4;stroke:#4d7d68;stroke-width:4}
+      .code{fill:#fff;stroke:#a0bab0;stroke-width:3} .box{fill:#f7f9f8;stroke:#8fa89d;stroke-width:3}
+      .g{fill:none;stroke:#47695a;stroke-width:5;marker-end:url(#g)} .b{fill:none;stroke:#426b9b;stroke-width:5;marker-end:url(#b)}
+      .h1{font-size:50px;font-weight:700} .h2{font-size:34px;font-weight:700} .t{font-size:33px} .s{font-size:27px} .m{font-size:25px;font-style:italic;fill:#3d6352}
+      .bl{fill:#355f92;font-weight:600}
+    </style>
+  </defs>
+  <rect width="2400" height="1800" fill="#fff"/>
+
+  <rect class="io" x="380" y="20" width="1640" height="90" rx="16"/>
+  <text class="t" x="1200" y="77">Team | Objective, labeled SEM images, settings menu and B0 baseline</text>
+  <path class="g" d="M1200 110V152"/>
+
+  <rect class="llm" x="380" y="155" width="1640" height="120" rx="16"/>
+  <text class="h2" x="1200" y="205">Research phase, once before try 1</text>
+  <text class="s" x="1200" y="250">The researcher uses up to 12 literature calls and writes a brief to the track memory</text>
+  <path class="g" d="M1200 275V317"/>
+
+  <rect class="llm" x="40" y="320" width="2320" height="190" rx="20"/>
+  <text class="h1" x="1200" y="383">Main research agent</text>
+  <text class="t" x="1200" y="434">One session per track · Plans every try · Calls the other agents and the training as tools</text>
+  <text class="m" x="1200" y="482">B2: Opus 5.5 in every role · B3: a model per role, and the main agent can change the model of the other three</text>
+
+  <path class="g" d="M780 510V592"/><text class="t" x="610" y="563">Tool calls</text>
+  <path class="g" d="M1620 595V513"/><text class="t" x="1850" y="563">Scores and findings</text>
+
+  <rect class="box" x="40" y="595" width="2320" height="920" rx="20"/>
+  <text class="h1" x="1200" y="662">One try</text>
+  <text class="t" x="1200" y="710">At most 4 tries per track, 8 minutes of training each</text>
+
+  <g id="row">
+    <rect class="llm" x="75" y="750" width="330" height="190" rx="14"/>
+    <text class="h2" x="240" y="797">Researcher</text><text class="s" x="240" y="840">Searches and reads</text><text class="s" x="240" y="874">papers, when asked</text><text class="m" x="240" y="920">B3: Sonnet 5.5</text>
+    <rect class="llm" x="459" y="750" width="330" height="190" rx="14"/>
+    <text class="h2" x="624" y="797">Hypothesis cards</text><text class="s" x="624" y="840">2–3 cards: change,</text><text class="s" x="624" y="874">reason, expected gain</text><text class="m" x="624" y="920">Main agent</text>
+    <rect class="code" x="843" y="750" width="330" height="190" rx="14"/>
+    <text class="h2" x="1008" y="797">Card check</text><text class="s" x="1008" y="840">In the menu, not run yet,</text><text class="s" x="1008" y="874">quotes found in the</text><text class="s" x="1008" y="908">paper, gain ≥ 0.005</text>
+    <rect class="llm" x="1227" y="750" width="330" height="190" rx="14"/>
+    <text class="h2" x="1392" y="797">Critic</text><text class="s" x="1392" y="840">Reviews the method,</text><text class="s" x="1392" y="874">picks one card to run</text><text class="m" x="1392" y="920">B3: Sonnet 5.5</text>
+    <rect class="code" x="1611" y="750" width="330" height="190" rx="14"/>
+    <text class="h2" x="1776" y="797">Train and predict</text><text class="s" x="1776" y="840">143 training images,</text><text class="s" x="1776" y="874">one GPU run, seed 0</text>
+    <rect class="code" x="1995" y="750" width="330" height="190" rx="14"/>
+    <text class="h2" x="2160" y="797">Score and decide</text><text class="s" x="2160" y="840">20 validation images</text><text class="s" x="2160" y="874">Keep if IoU +0.005 and</text><text class="s" x="2160" y="908">fraction error ≤ +0.5 pp</text>
+  </g>
+  <path class="g" d="M405 845H455"/><path class="g" d="M789 845H839"/><path class="g" d="M1173 845H1223"/><path class="g" d="M1557 845H1607"/><path class="g" d="M1941 845H1991"/>
+
+  <path class="g" d="M1008 940V1003H715V944"/><text class="s" x="861" y="992">No valid card</text>
+  <path class="g" d="M1392 940V1068H630V944"/><text class="s" x="1180" y="1057">Revise: once per try, uses no run</text>
+
+  <path class="g" d="M2160 940V997"/>
+  <rect class="llm" x="1995" y="1000" width="330" height="180" rx="14"/>
+  <text class="h2" x="2160" y="1047">Analyst</text><text class="s" x="2160" y="1089">Error maps of the worst</text><text class="s" x="2160" y="1122">fields, likely causes</text><text class="m" x="2160" y="1163">B3: Haiku 5.5</text>
+
+  <path class="b" d="M2090 1180V1245H540V944"/><text class="t bl" x="1315" y="1232">Next try: plan from what the errors show</text>
+  <path class="b" d="M2230 1180V1330H240V944"/><text class="t bl" x="1235" y="1317">New literature question, at most 4 calls per try</text>
+
+  <rect class="code" x="75" y="1375" width="2250" height="110" rx="14"/>
+  <text class="h2" x="1200" y="1420">Track memory and logbook</text>
+  <text class="s" x="1200" y="1462">Quotes, reviews, decisions and analyses are written as they happen. The memory goes into every agent's prompt.</text>
+
+  <path class="g" d="M800 1515V1562"/><text class="s" x="1120" y="1549" >After 4 tries, or when the agent stops</text>
+  <rect class="io" x="40" y="1565" width="1520" height="130" rx="18"/>
+  <text class="h2" x="800" y="1617" style="font-size:40px">Best kept configuration of the track</text>
+  <text class="t" x="800" y="1667">Validation scores · Error maps · Logbook with the evidence</text>
+  <path class="g" d="M1560 1630H1636" stroke-dasharray="14 10"/>
+  <rect class="io" x="1640" y="1565" width="720" height="130" rx="18" stroke-dasharray="14 10"/>
+  <text class="h2" x="2000" y="1617">Held-out test, 7 images</text>
+  <text class="s" x="2000" y="1664">Scored once at the end. Not run yet.</text>
+
+  <g class="s" text-anchor="start">
+    <rect class="llm" x="560" y="1733" width="46" height="34" rx="6"/><text x="620" y="1760">LLM agent</text>
+    <rect class="code" x="830" y="1733" width="46" height="34" rx="6"/><text x="890" y="1760">Code, no LLM</text>
+    <path class="g" d="M1130 1750H1200"/><text x="1215" y="1760">Within a try</text>
+    <path class="b" d="M1440 1750H1510"/><text x="1525" y="1760">Into the next try</text>
+  </g>
+</svg>

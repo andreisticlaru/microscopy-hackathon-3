@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-212021-847136",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "Last run, built on the one score run 3 moved beyond noise: crop 256 + closing lowered boundary_err_rate by 0.0095 (band ",
+  "sources": [
+    "own reasoning"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T21:20:21"
+}

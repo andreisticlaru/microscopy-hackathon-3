@@ -149,7 +149,7 @@
       "evidence_records": 5
     }
   },
-  "B3": {
+  "B3 run 1": {
     "tries": 4,
     "kept": 1,
     "failed": 0,
@@ -214,6 +214,73 @@
         "reads": 2
       },
       "evidence_records": 12
+    }
+  },
+  "B3 run 2": {
+    "tries": 4,
+    "kept": 1,
+    "failed": 0,
+    "best_try": 4,
+    "best_change": {
+      "arch": "unet",
+      "encoder": "resnet34",
+      "loss": "ce+dice",
+      "martensite_weight": 1,
+      "augment": "flips",
+      "crop": 256,
+      "lr": 0.001,
+      "postprocess": "closing"
+    },
+    "best_val": {
+      "iou_ferrite": 0.9218282999940688,
+      "iou_martensite": 0.8165327791015562,
+      "miou": 0.8691805395478125,
+      "precision_martensite": 0.8956196277639549,
+      "recall_martensite": 0.902408859261697,
+      "precision_ferrite": 0.9607853730175112,
+      "recall_ferrite": 0.9578676757659418,
+      "frac_err_pp": 0.21854104131624225,
+      "frac_mae_pp": 1.242486265603918,
+      "frac_err_pp_ferrite": -0.21854104131624225,
+      "frac_mae_pp_ferrite": 1.242486265603918,
+      "boundary_err_rate": 0.2700612120647005,
+      "interior_err_rate": 0.023609589333485115,
+      "boundary_share_of_errors": 0.6497006284328765,
+      "small_regions": 213,
+      "small_regions_missed": 86,
+      "false_regions": 133,
+      "n_images": 20
+    },
+    "gpu_hours": 0.5341901357091734,
+    "wall_hours": 0.7033055555555556,
+    "human_minutes": 0,
+    "llm_calls": 47,
+    "llm_errors": 0,
+    "tokens_in": 706481,
+    "tokens_out": 27259,
+    "llm_seconds": 246.9,
+    "cost_usd": 2.35541,
+    "calls_by_model": {
+      "claude-sonnet-5-5": 33,
+      "claude-opus-5-5": 12,
+      "claude-haiku-5-5": 2
+    },
+    "calls_by_role_model": {
+      "researcher: claude-sonnet-5-5": 17,
+      "main: claude-opus-5-5": 12,
+      "critic: claude-sonnet-5-5": 16,
+      "analyst: claude-haiku-5-5": 2
+    },
+    "literature": {
+      "research_phase": {
+        "searches": 1,
+        "reads": 1
+      },
+      "tries": {
+        "searches": 3,
+        "reads": 3
+      },
+      "evidence_records": 11
     }
   }
 }

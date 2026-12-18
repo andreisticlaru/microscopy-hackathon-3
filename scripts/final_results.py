@@ -75,8 +75,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
 
     b0 = json.load(open(os.path.join(a.results, "b0_summary.json"), encoding="utf-8"))
-    logs = {t: read_jsonl(os.path.join(a.results, "logbook", f"{t}.jsonl")) for t in ("B2", "B3")}
-    tracks = {t: {**track_summary(rows), "literature": literature(a.results, t)} for t, rows in logs.items()}
+    where = {"B2": (a.results, "B2"), "B3 run 1": (a.results, "B3"), "B3 run 2": (a.results + "_b3_run2", "B3")}
+    logs = {n: read_jsonl(os.path.join(d, "logbook", f"{t}.jsonl")) for n, (d, t) in where.items()}
+    tracks = {n: {**track_summary(logs[n]), "literature": literature(d, t)} for n, (d, t) in where.items()}
     ref = b0["iou_martensite"]["mean"]
     assert all(v["best_val"] for v in tracks.values()), "a track kept no change"
 
@@ -89,8 +90,8 @@ def main(argv=None):
          "Same GPU for all three tracks, 8 minutes of training per run. No B1 (no time). Numbers in `final_results.json`. "
          "Earlier runs (v1.2.0 on Colab L4, v1.2.1 on the hub V100) next to these: [`all_runs.md`](all_runs.md).", "",
          "## 1. Accuracy (validation, 20 images)", "",
-         f"B0 is the mean ± std of 3 seeds. B2 and B3 are the best kept configuration of each track, one seed each.", "",
-         "| | B0 baseline (3 seeds) | B2 single LLM | B3 LLM per role |", "|---|---|---|---|"]
+         f"B0 is the mean ± std of 3 seeds. The other columns are the last kept configuration of each run, one seed each. B3 ran twice with the same code and settings, so both runs are shown.", "",
+         "| | B0 baseline (3 seeds) | B2 single LLM | B3 LLM per role, run 1 | B3 LLM per role, run 2 |", "|---|---|---|---|---|"]
     for k, lab, f in ACC:
         cells = [f"{b0[k]['mean']:{f}} ± {b0[k]['std']:{f.lstrip('+')}}"] + [f"{tracks[t]['best_val'][k]:{f}}" for t in tracks]
         L.append(f"| {lab} | " + " | ".join(cells) + " |")
@@ -99,7 +100,7 @@ def main(argv=None):
              + " | ".join(", ".join(f"{k}={v}" for k, v in tracks[t]["best_change"].items() if v != b0_default(k)) for t in tracks) + " |")
 
     L += ["", "## 2. Effort and resources (whole track)", "",
-          "| | B2 single LLM | B3 LLM per role |", "|---|---|---|"]
+          "| | B2 single LLM | B3 LLM per role, run 1 | B3 LLM per role, run 2 |", "|---|---|---|---|"]
     rows = [("tries / kept / failed", lambda v: f"{v['tries']} / {v['kept']} / {v['failed']}"),
             ("researcher time during the run (min)", lambda v: f"{v['human_minutes']}"),
             ("GPU time (h)", lambda v: f"{v['gpu_hours']:.2f}"),
@@ -115,8 +116,8 @@ def main(argv=None):
     L += [f"| {lab} | " + " | ".join(f(tracks[t]) for t in tracks) + " |" for lab, f in rows]
     L += ["", f"B0: 3 runs × 8 min on the same GPU, no LLM. Setup effort (building the harness and tools) was not timed and is reported separately in the summary.", ""]
 
-    for t, rs in logs.items():
-        L += [f"## 3{'ab'[t == 'B3']}. {t}: every try", "",
+    for x, (t, rs) in zip("abc", logs.items()):
+        L += [f"## 3{x}. {t}: every try", "",
               "| try | change in this try (on top of the kept configuration) | IoU martensite | Δ vs B0 mean | fraction MAE (pp) | decision | LLM calls | cost |",
               "|---|---|---|---|---|---|---|---|"]
         for r in rs:
@@ -124,17 +125,19 @@ def main(argv=None):
             L.append(f"| {r['try']} | {ch} | {r['val']['iou_martensite']:.4f} | {r['val']['iou_martensite'] - ref:+.4f} | "
                      f"{r['val']['frac_mae_pp']:.2f} | {r['decision']} | {r['llm']['calls']} | ${r['llm']['cost_usd']:.2f} |")
         L.append("")
-    L += ["B3 model per role: " + ", ".join(f"{k} ×{n}" for k, n in tracks["B3"]["calls_by_role_model"].items()), "",
+    L += [*(f"{t}, model per role: " + ", ".join(f"{k} ×{n}" for k, n in tracks[t]["calls_by_role_model"].items()) + "\n"
+            for t in tracks if t != "B2"),
           "## 4. How to read this", "",
           f"- B0 seed std on this GPU is {b0['iou_martensite']['std']:.4f}; the harness's noise band for a single run is about 2× that. "
-          "Both kept gains are inside it, so they are **not proven**; each agent says so in its final note and asks for 2 more seeds.",
+          "All three kept gains are inside it, so they are **not proven**; the agents say so in their final notes.",
           "- Keep rule (`keep_change()` in `src/mh3/config.py`): +0.005 martensite IoU over the B0 mean (first kept) or the best kept try, "
           "fraction MAE at most 0.5 pp worse. B2 try 4 (lr 1e-3 on top of try 3) has the highest IoU observed, 0.8176, "
           "but gained only +0.0019 over kept try 3, so it was reverted as the rule says.",
-          "- Both tracks, with separate memories, ended on the same change (crop 256), which is some evidence that it is real.",
+          "- All three runs, with separate memories, ended with crop 256 in the kept configuration.",
+          "- Whether the agents improved the model at all: see \"Did the agents improve the model?\" in [`all_runs.md`](all_runs.md).",
           "- Scores from other GPUs (V100 hub, L4) are not comparable to these; see `docs/submission-data.md`.",
-          "- Raw records: `results/colab_a100/logbook/`, `agent_traces/`, `agent_memory/`, `literature/`, `runs/`.",
-          "- `error_maps/`: error maps of the kept runs for the hardest field (85) and a typical one (101). "
+          "- Raw records: `logbook/`, `agent_traces/`, `agent_memory/`, `literature/` and `runs/` in `results/colab_a100/` (B2, B3 run 1) and `results/colab_a100_b3_run2/` (B3 run 2).",
+          "- `error_maps/`: error maps of the kept tries of B2 and B3 run 1 for the hardest field (85) and a typical one (101). "
           "All 20 maps per run are in the run folders locally (gitignored).", ""]
     open(os.path.join(a.out, "README.md"), "w", encoding="utf-8").write("\n".join(L))
     all_runs(a.out)
@@ -151,7 +154,8 @@ ALL_RUNS = [
     ("hub-B2", "B2", "v1.2.1", "TU Wien hub V100", "hub clock", f"{REG}/hub-B2/logbook.jsonl", f"{REG}/hub-B0/logbook.jsonl"),
     ("hub-B3", "B3", "v1.2.1", "TU Wien hub V100", "hub clock", f"{REG}/hub-B3/logbook.jsonl", f"{REG}/hub-B0/logbook.jsonl"),
     ("a100-B2", "B2", "v3.0.0", "Colab A100 (agent on a laptop)", "Vienna", f"{A100}/logbook/B2.jsonl", f"{A100}/b0_rows.jsonl"),
-    ("a100-B3", "B3", "v3.0.0", "Colab A100 (agent on a laptop)", "Vienna", f"{A100}/logbook/B3.jsonl", f"{A100}/b0_rows.jsonl"),
+    ("a100-B3-r1", "B3", "v3.0.0", "Colab A100 (agent on a laptop)", "Vienna", f"{A100}/logbook/B3.jsonl", f"{A100}/b0_rows.jsonl"),
+    ("a100-B3-r2", "B3", "v3.0.0", "Colab A100 (agent on a laptop)", "Vienna", f"{A100}_b3_run2/logbook/B3.jsonl", f"{A100}/b0_rows.jsonl"),
 ]
 
 
@@ -163,8 +167,8 @@ def all_runs(out):
          "Made by `scripts/final_results.py`. Martensite IoU on the 20 validation images of split_v2, one seed per try, "
          "4 tries of 8 min each per run. Each run is compared only with the B0 (3 seeds) **of the same GPU**: B0 differs by "
          "GPU (V100 0.803, L4 0.800, A100 0.808), so scores across GPUs are not comparable. Validation only; no test scoring.", "",
-         "| run | track | harness | where | date, time (clock) | own B0 | best kept IoU | Δ vs own B0 | highest IoU seen | kept changes | fraction MAE of kept (pp) | LLM calls | LLM cost |",
-         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+         "| run | track | harness | where | date, time (clock) | own B0, mean (range of 3 seeds) | last kept IoU | Δ vs B0 mean | Δ vs best B0 seed | highest IoU seen | kept changes | fraction MAE of kept (pp) | LLM calls | LLM cost |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
     tries = []
     for run, track, ver, where, clock, log, b0f in ALL_RUNS:
         rows, b0 = read_jsonl(log), [r["val"]["iou_martensite"] for r in read_jsonl(b0f)]
@@ -172,28 +176,37 @@ def all_runs(out):
         kept = [r for r in rows if r["decision"] == "keep"]
         best = kept[-1]["val"] if kept else None
         t0, t1 = rows[0]["time"], rows[-1]["time"]
-        L.append(f"| {run} | {track} | {ver} | {where} | {t0[:10]}, {t0[11:16]}–{t1[11:16]} ({clock}) | {ref:.4f} | "
-                 + (f"{best['iou_martensite']:.4f} | {best['iou_martensite'] - ref:+.4f}" if best else "none kept | –")
+        L.append(f"| {run} | {track} | {ver} | {where} | {t0[:10]}, {t0[11:16]}–{t1[11:16]} ({clock}) | {ref:.4f} ({min(b0):.4f}–{max(b0):.4f}) | "
+                 + (f"{best['iou_martensite']:.4f} | {best['iou_martensite'] - ref:+.4f} | {best['iou_martensite'] - max(b0):+.4f}" if best else "none kept | – | –")
                  + f" | {max(r['val']['iou_martensite'] for r in rows):.4f} | {' ; '.join(fmt(r['change']) for r in kept) or '–'} | "
                  + (f"{best['frac_mae_pp']:.2f}" if best else "–")
                  + f" | {sum(r['llm']['calls'] for r in rows)} | ${sum(r['llm']['cost_usd'] for r in rows):.2f} |")
         tries.append(f"- **{run}** ({ver}, {where}): " + " · ".join(
             f"{r['try']} {fmt(r['change'])} {r['val']['iou_martensite']:.4f} {'**kept**' if r['decision'] == 'keep' else 'reverted'}" for r in rows))
-    L += ["", "## Reading", "",
-          "- The two L4 B2 runs used the same code and kept the same two changes (scale aug., lr 0.001), "
-          "ending 0.0042 apart: that is the run-to-run spread of one agent.",
-          "- Every B2 run kept something. B3 kept nothing on the hub (v1.2.1) and kept one change in the other two runs.",
-          "- v3.0.0 is the only version that combined changes in one try (B2 tries 2 and 3) and the only one that kept crop 256; "
-          "B2 and B3 both kept it.",
-          "- Gains are one seed per try against a 3-seed B0 (L4 seed range 0.012, A100 std 0.0043), so none is proven without more seeds.",
+    L += ["", "## Did the agents improve the model?", "",
+          "**Probably, by a small amount, but it is not proven.**", "",
+          "For:", "",
+          "- 7 of 8 runs kept a change, and each kept score is above the best of the 3 B0 seeds of its GPU.",
+          "- On the L4, two runs kept the same setting (scale aug. + lr 0.001) at +0.023 and +0.027. B0 there spans only 0.012.",
+          "- On the A100, all three runs ended with crop 256 in the kept configuration.", "",
+          "Against:", "",
+          "- Every agent try uses seed 0. No kept configuration was trained with other seeds.",
+          "- The agent picks from 4 tries on the same 20 validation images it is scored on, so the kept score is biased upwards. "
+          "The 7 test images were never scored.",
+          "- On the A100 the kept gains (+0.005 to +0.009) are inside the noise band of 0.0087.",
+          "- The winning setting changes with the GPU. lr 0.001 helped on the L4 and did not help B0 on the V100 (+0.0021, reverted). "
+          "Crop 256 was rejected on the L4. A faster GPU trains more epochs in the 8 minutes, so part of the gain may be a better "
+          "fit to the time limit, not a better model.",
+          "- There is no random-search control: 4 random menu picks with the same keep rule might do as well.", "",
+          "What would settle it: the kept configuration and B0 with the same 3 or more new seeds, then one scoring on the test images.",
           "", "## Every try", "", "Try number, change in that try (on top of what was kept), martensite IoU, decision.", ""] + tries
     L += ["", "## Versions", "",
           "- **v1.2.0** (commit 27d829f): fixed pipeline (`loop.py`), one change per try. Run on Colab L4 on 17 Dec.",
           "- **v1.2.1** (commit 3923a17): v1.2.0 plus two logging fixes. The official hub run, 17 Dec.",
           "- **v3.0.0** (branch feat/t5-t7-harness-v1-3): loop v2 with one main agent session, researcher, analyst and critic as "
           "sub-agents, track memory, a research phase (12 literature calls) and 2–3 cards per try. Run on 18 Dec; the agent ran on "
-          "a laptop and trained on a Colab A100, not on the hub V100 as first planned. See `docs/harness-v3.md`.", "",
-          "Sources: `harness/registry/runs/<run>/logbook.jsonl` (v1.2 runs), `results/colab_a100/logbook/` (v3.0.0 runs), "
+          "a laptop and trained on a Colab A100, not on the hub V100 as first planned. B3 ran twice that day. See `docs/harness-v3.md`.", "",
+          "Sources: `harness/registry/runs/<run>/logbook.jsonl` (v1.2 runs), `results/colab_a100/logbook/` and `results/colab_a100_b3_run2/logbook/` (v3.0.0 runs), "
           "B0 rows from `harness/registry/runs/{hub,colab}-B0/` and `results/colab_a100/b0_rows.jsonl`.", ""]
     open(os.path.join(out, "all_runs.md"), "w", encoding="utf-8").write("\n".join(L))
 

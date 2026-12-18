@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-204849-6bf1ba",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "If arch is unetplusplus, then martensite IoU rises by ~0.007, because nested dense skip connections fuse encoder feature",
+  "sources": [
+    "W2996290406/P34"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T20:48:49"
+}

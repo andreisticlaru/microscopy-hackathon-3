@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-205933-9847e8",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "If augment is flips+brightness and lr is 0.001, martensite IoU rises by ~0.009: brightness/contrast jitter (~+0.005) tar",
+  "sources": [
+    "W3156693589/P50"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T20:59:33"
+}

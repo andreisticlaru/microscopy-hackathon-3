@@ -1,0 +1,18 @@
+{
+  "run_id": "B3-20261218-211007-8d0dd4",
+  "track": "B3",
+  "seed": 0,
+  "actor": "agent-B3",
+  "idea": "Drops the assumption of runs 1-2 that decoder/optimiser settings limit the score. If crop is 256, IoU rises ~0.006 becau",
+  "sources": [
+    "W3156693589/P32"
+  ],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T21:10:07"
+}
