@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Agent-Guided Model Design for Phase Segmentation in Multiphase Steels</title>
+<style>
+@page { size: A4; margin: 1.5cm 1.6cm; }
+body { font-family: Arial, sans-serif; font-size: 9.5pt; line-height: 1.25; }
+h1 { font-size: 14pt; margin: 0 0 2pt 0; }
+h2 { font-size: 10.5pt; margin: 6pt 0 2pt 0; }
+p { margin: 0 0 4pt 0; }
+ul { margin: 0 0 4pt 0; padding-left: 14pt; }
+li { margin: 0 0 1pt 0; }
+table { border-collapse: collapse; margin: 2pt 0 4pt 0; }
+td, th { border: 1px solid #999; padding: 1pt 4pt; font-size: 9pt; text-align: left; }
+th { background: #e8e8e8; }
+.meta { font-size: 9pt; color: #333; }
+</style></head><body>
+<h1>Agent-Guided Model Design for Phase Segmentation in Multiphase Steels</h1>
+<p class="meta">Microscopy Hackathon 3 · Challenge 1.21 · Group 6, TU Wien · Andrei Sticlaru, David-Alexandru Donosa, Nichita Sorin Sacolic, Daniel Petriceanu<br>
+Code: https://github.com/andreisticlaru/microscopy-hackathon-3 · full report: docs/project-report.md</p>
+
+<h2>1. Question and physics</h2>
+<p>DP800 dual-phase steel gets its strength from hard martensite islands in a soft ferrite matrix, so the <b>martensite area fraction</b> is the number a metallurgist needs from an SEM image. We segment ferrite and martensite in 170 SEM fields (512 × 512, Zenodo 11224127, CC BY 4.0) and ask: <b>can LLM agents improve a segmentation model by designing its training, and at what cost?</b> We compare a fixed baseline (B0) with a single-LLM agent (B2) and an agent that picks a model per role (B3).</p>
+
+<h2>2. Data, and a leak we removed</h2>
+<p>Split 143 train / 20 validation / 7 test. A leakage audit found 10 field pairs that overlap in the image, 2 of them across train and validation. Our split (split_v2) keeps overlapping fields together; B0 changed from 0.800 to 0.803 martensite IoU.</p>
+
+<h2>3. Method</h2>
+<p><b>B0:</b> U-Net (resnet34), CE + Dice, trained for a fixed 8 minutes, 3 seeds. <b>Agents (B2, B3):</b> 4 tries of 8 minutes; they may change only a fixed settings menu (architecture, encoder, loss, class weight, learning rate, augmentation, crop, post-processing). Each try: a main agent writes a <b>hypothesis card</b> (prediction, expected size, falsifier, quoted evidence); a researcher searches the literature with our own tool (OpenAlex/arXiv, quotes checked word for word, at most 4 calls, the dataset paper hidden); a critic reviews the card; the GPU trains; a rule in code decides (keep only at <b>+0.005 martensite IoU</b> with the fraction error at most 0.5 pp worse); an analyst explains the result. All LLM calls go through LangChain; cost, tokens and a full trace are logged.</p>
+
+<h2>4. Results (validation set, TU Wien V100)</h2>
+<table>
+<tr><th>Track</th><th>Martensite IoU</th><th>Kept changes</th><th>LLM cost</th></tr>
+<tr><td>B0, no agent (3 seeds)</td><td>0.803 ± 0.001</td><td>n/a</td><td>$0</td></tr>
+<tr><td>B2, Opus 5.5 for every role</td><td><b>0.813</b></td><td>focal + Dice loss</td><td>$2.03</td></tr>
+<tr><td>B3, Opus main, Sonnet researcher and critic, Haiku analyst</td><td>0.803</td><td>none (4 gains of +0.002, each under the threshold)</td><td>$1.07</td></tr>
+</table>
+<p>B0 already measures the martensite fraction to <b>1.4 pp</b> (mean absolute) with no bias (−0.05 pp signed). 64% of its wrong pixels lie within 2 px of a phase boundary (error rate 0.29 there vs 0.03 inside phases), where the label itself is uncertain at SEM resolution. B2's gain is 5× the seed noise. On Colab L4, B2 reached 0.823–0.828 and B3 0.815, but the L4 baseline itself varies by 0.012, and the A100 baseline is 0.005 above the V100 one: <b>each GPU needs its own baseline</b>.</p>
+
+<h2>5. What the agent runs showed (20 tries, 5 runs)</h2>
+<p>We read every trace and replayed the 8 hub tries with fresh copies of the same model, given exactly what the agent saw.</p>
+<ul>
+<li><b>Every try changed one setting</b> (20 of 20), and all runs circled the same 5 ideas. Small real gains could never add up under the keep rule.</li>
+<li><b>The choice came before the research:</b> in all 8 hub tries the chosen setting appears in the agent's thinking before its first literature call.</li>
+<li><b>A fresh copy of the model made the same choice in 5 of 8 tries</b>: better decisions need different information and rules, not more runs.</li>
+<li><b>Training time was invisible:</b> U-Net++ got 148 epochs against B0's 265 in the same 8 minutes, and no role saw the number.</li>
+<li><b>An interaction:</b> focal loss and lr 0.001 each helped alone but cost about 0.02 IoU together (2 of 3 runs).</li>
+<li><b>The analyst steered:</b> its next question named a setting in 15 of 15 cases and was followed in 9 of 15; in B3 that was the cheapest model.</li>
+<li><b>The literature searches asked the wrong question:</b> 20 of 29 queries contained "dual-phase steel" and returned papers that never compare training settings; method questions without domain words find relevant work in one call.</li>
+<li>After we fixed our own agent (evidence lost in the revise round, only supporting quotes asked for), citations went from 0 of 4 tries to 6 of 12 citing a verified passage.</li>
+</ul>
+
+<h2>6. What we changed and why (harness v1.3 → v3.0.0)</h2>
+<table>
+<tr><th>Change</th><th>Finding behind it</th></tr>
+<tr><td>Epochs, training curve and expected epochs shown before each try</td><td>training time invisible</td></tr>
+<tr><td>Several settings per try when each has a reason; tries predicted below the threshold sent back</td><td>small gains could not add up</td></tr>
+<tr><td>2–3 cards per try, the critic picks one; cards predict the IoU gain and name interactions</td><td>one idea per try = the default idea; metric mismatch</td></tr>
+<tr><td>Research phase before try 1 (method and error questions); literature memory; tool retries after rate limits</td><td>research came after the choice, repeated queries</td></tr>
+<tr><td>Analyst sees the worst fields' error maps and asks about the error, not a setting</td><td>the analyst chose the next setting</td></tr>
+<tr><td>Baseline and noise band from the run's own GPU</td><td>GPUs differ by up to 0.005</td></tr>
+<tr><td>Loop v2: one main agent with memory; sub-agents as tools; B3 main agent picks sub-agent models</td><td>B3 routing never touched the choosing role</td></tr>
+</table>
+<p>No agent-facing text names a setting value as good or bad (no leakage). 314 tests pass. <b>Still to improve:</b> confirmation seeds for kept changes, a keep threshold set from each GPU's noise, a "rerun" try, a code-chosen first try, a wider action space (the agents logged ideas outside the menu), and standard trace tooling for every run.</p>
+
+<h2>7. Robustness: where the model breaks</h2>
+<p>We applied simulated microscope changes to B0 (20 validation fields). Contrast ×0.5–×2 and brightness ±60 grey levels barely matter (IoU 0.77–0.81). Defocus above 2 px and magnification changes hurt gradually (σ 4 px: 0.57; ×2: 0.72). <b>Shot noise breaks it:</b> IoU 0.80 → 0.40 at 50 electrons per pixel, with a −16 pp fraction error. The model recognises martensite by its fine surface texture, which noise wipes out first, so it calls noisy martensite ferrite. Low-dose or fast scans need noise-aware training, which the current menu does not offer.</p>
+
+<h2>8. Limitations and reproducibility</h2>
+<p>No researcher-led track (B1); a fixed settings menu, although the proposal allows any architecture; one seed per try; the split is our reconstruction; results are compared only within one GPU; quotes are checked for wording, not relevance. The harness v3 comparison run and the one-time test-set scoring (7 images) were not finished by the deadline, so all numbers are on the validation set. Reproduce: <i>bash scripts/setup_hub.sh</i>, then <i>python scripts/run_agent.py --track B2</i>; B0 weights in GitHub Release b0-split-v2-seed0; every run's prompts, logbook and trace in harness/registry/. Built with PyTorch, segmentation-models-pytorch, LangChain and Anthropic Claude models; Claude Code helped write code.</p>
+</body></html>
