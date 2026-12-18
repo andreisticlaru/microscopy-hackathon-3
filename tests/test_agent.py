@@ -83,6 +83,12 @@ def make(tmp_path, summary, factory, runner, tries=1, **kw):
                      summary_path=summary, log=lambda *a: None, **kw)
 
 
+def make_v2(tmp_path, summary, factory, runner, tries=1, track="B2", **kw):
+    from mh3.agent.loop_v2 import AgentLoopV2
+    return AgentLoopV2(track, runner=runner, model_factory=factory, tries=tries, results_dir=str(tmp_path / "res"),
+                       summary_path=summary, log=lambda *a: None, **kw)
+
+
 def go():
     return [call("submit_review", {"verdict": "go", "issues": []})]
 
@@ -291,3 +297,30 @@ def test_rejected_cards_kept_from_every_propose_round(tmp_path, summary):
     loop.run_track()
     rejected = loop_rows(tmp_path)[0]["rejected_cards"]
     assert len(rejected) == 2 and "7" in rejected[0][0] and "9" in rejected[1][0]
+
+
+@pytest.mark.xfail(strict=True, reason="memory is wired into the loop in Task 5")
+def test_resume_keeps_memory_and_runs(tmp_path, summary):
+    """Review Focus 1: a crash during run 2, then a rerun on the same results dir: no run repeated or lost,
+    and the memory written in try 1 is still there."""
+    from mh3._deps import read_rows
+    from mh3.agent.memory import TrackMemory
+    ok = fake_runner(0.82)
+
+    def crash_on_second(config, track, seed=0, **kw):
+        if ok.seen:
+            raise KeyboardInterrupt  # the process dies in the middle of run 2
+        return ok(config, track, seed, **kw)
+
+    first = [call("run_experiment", card(), 0), call("run_experiment", card(lr="0.0001"), 1)]
+    loop = make_v2(tmp_path, summary, script({"main": [first], "critic": [go(), go()]}), crash_on_second, tries=2)
+    with pytest.raises(KeyboardInterrupt):
+        loop.run_track()
+    assert len(read_rows("B2", str(tmp_path / "res"))) == 1
+
+    again = [call("run_experiment", card(lr="0.0001"), 0), call("finish", {"summary": "budget spent"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [again], "critic": [go()]}), fake_runner(0.80), tries=2).run_track()
+    rows = read_rows("B2", str(tmp_path / "res"))
+    assert [r["try"] for r in rows] == [1, 2]
+    assert rows[1]["config"]["lr"] == pytest.approx(0.0001)
+    assert any(e["try"] == 1 for e in TrackMemory.for_track(str(tmp_path / "res"), "B2").entries())
