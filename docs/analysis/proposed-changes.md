@@ -1,6 +1,46 @@
 # Proposed changes to the agent (from the v1.2 analysis, 18 Dec)
 
-Proposals only: nothing here is decided. Evidence refers to sections of [v1.2-analysis.md](v1.2-analysis.md). Ranked by expected effect divided by cost. "v1.3" = the preliminary commit `9adde92`; each entry says whether it **confirms**, **changes** or **adds to** it.
+> Corrected 18 Dec (harness v3 plan, H3): the final change list below replaces the proposals as the decision; in the proposals, "8 of 9" is now 9 of 15, "25 of 29" is now 20 of 29, and "no ablations exist" now names Training Tricks and DeCost 2019.
+
+## Final change list (harness v3.0.0, agreed 18 Dec)
+
+From "Decisions" in `docs/superpowers/plans/2026-12-18-harness-v3.md`, with the task of that plan that implements each one.
+
+| decision | change | task |
+|---|---|---|
+| A0 | merge the T7 skills (PR #46) and check their wiring | Task 3 |
+| A1 | loop v2, one session, context clearing | Tasks 4, 5 |
+| A2 | researcher, analyst, critic as sub-agent tools | Task 5 (critic pick: Task 10) |
+| A3 | on-demand skills pushed by code | Task 3 (manifest, triggers), Task 5 (text in the run result) |
+| B1 | B0 reference and band from the run's own platform | Task 2 |
+| B2 | same conditions as v1.2 (V100, seed 0, 4 tries, 8 min) | Task 2; comparison run in Task 15 step 6 |
+| B3 | B2 and B3 get identical changes | every task (Global Constraints, R9); `test_phase_same_for_b2_and_b3` in Task 6 |
+| C1 | epochs, training curve, expected epochs before a try | Task 7 |
+| C2 | error maps as images and per-field image facts for the analyst | Task 8 |
+| C3 | menu facts in the briefing | Task 11 |
+| C4 | past predictions next to results | Task 9 |
+| C5 | exact keep rule in every prompt | Task 9 |
+| D1 | research phase before try 1 (12 calls) | Task 6 |
+| D2 | research skill: method vs error questions, broad first, read strong non-steel papers, ask the broad question, read tables | Task 11 |
+| D3 | literature notes, no repeated searches | Task 4 |
+| D4 | research questions from errors | Tasks 5, 11 |
+| D5 | literature tool fixes | Task 13 |
+| E1 | 2–3 cards per try, one runs | Task 10 |
+| E2 | several changes per try, generic interaction check | Task 9 (critic check: Task 10) |
+| E3 | card predicts martensite IoU, below threshold goes back | Task 9 |
+| E4 | analyst reports errors, not settings | Task 5 |
+| E5 | code checks citation bookkeeping | Task 9 |
+| E6 | log ideas outside the menu | Tasks 4, 9 |
+| F1 | dynamic LLM choice in B3 by the main agent | Task 12 |
+| G1–G2 | tests, simulated run, packet replay | Task 15 steps 1–3 (tests in every task) |
+| G3 | cost per step | Task 14 |
+| G4 | registry: version record v3.0.0 | Task 14 |
+| H1 | notebook token guard | Task 1 |
+| H3 | doc corrections | Task 15 step 4 |
+
+## The proposals (18 Dec, before the decision)
+
+Proposals only: what was decided is the list above. Evidence refers to sections of [v1.2-analysis.md](v1.2-analysis.md). Ranked by expected effect divided by cost. "v1.3" = the preliminary commit `9adde92`; each entry says whether it **confirms**, **changes** or **adds to** it.
 
 Leakage rule for every entry: agent-facing text names no setting value as good or bad and carries no result the agent didn't produce itself.
 
@@ -32,7 +72,7 @@ Leakage rule for every entry: agent-facing text names no setting value as good o
 ### 5. Analyst asks about the error, not a setting (new)
 - **What:** `next_question` must name the open question about the errors (where, which fields, which mechanism), not a menu setting or value. The main agent picks the setting.
 - **Where:** `skills/analyse.md`, `card.py` `Analysis.next_question` description. **Step:** minor.
-- **Evidence:** §3 H5 (followed in 8 of 9 transitions), 3 blind cards anchored by it; in B3 the Haiku analyst effectively chose the next try.
+- **Evidence:** §3 H5 (followed in 9 of 15 transitions), 3 blind cards anchored by it; in B3 the Haiku analyst effectively chose the next try.
 - **Effect:** the choosing role chooses; B3's routing stops handing the decision to its cheapest model. **Risk:** the main agent's prior then dominates even more, so pair with 6 and 7.
 - **Test:** does the next try's setting appear in the previous next_question? Target: under half.
 
@@ -57,10 +97,10 @@ Leakage rule for every entry: agent-facing text names no setting value as good o
 
 ### 10. Researcher: skip a search that repeats one already done (new, small)
 - **Where:** `skills/research.md`: "if this logbook already holds a 'no evidence' answer for this question, reason from your own runs instead". **Step:** minor.
-- **Evidence:** §3 H1 (25 of 29 queries from one phrase, identical queries in hub-B2 t3 and t4; 4 papers carry most reads; no ablations exist). **Effect:** saves ~$0.10 and ~40 s per try; no loss of information.
+- **Evidence:** §3 H1 (20 of 29 queries contain "dual-phase steel", identical queries in hub-B2 t3 and t4; 4 papers carry most reads; ablations exist, Training Tricks W4389057038 and DeCost 2019; only one read served one: colab-B2-r2 try 2 read DeCost 2019 (W2803232390) and quoted its focal vs cross-entropy comparison (P32, P34, P35) to choose the architecture over a loss change). **Effect:** saves ~$0.10 and ~40 s per try; no loss of information.
 
 ### Not proposed
-- A bigger literature budget: the papers contain no ablations of these settings (§3 H1, §6). More calls buy the same 4 papers.
+- A bigger literature budget: apart from one read (DeCost 2019 in colab-B2-r2 try 2), the passages read contain no ablations of these settings (§3 H1, §6). More calls buy the same 4 papers.
 - Telling the agent to avoid focal+dice with lr 0.001: leakage (§5).
 
 ## Research changes (added after review: §8 of the analysis)
@@ -68,7 +108,7 @@ Leakage rule for every entry: agent-facing text names no setting value as good o
 ### R1. Two kinds of research question (new)
 - **What:** the research skill separates method questions ("does focal loss beat CE under class imbalance?", searched in the ML literature without domain words) from error and physics questions ("what limits accuracy at ferrite–martensite boundaries in SEM?", searched in the domain literature). Never a setting name plus the domain phrase in one query.
 - **Where:** `skills/research.md` steps 1–2. **Step:** minor.
-- **Evidence:** §8a (method-first and error-first queries find relevant work in one call; 25 of 29 agent queries were setting + domain and found 4 papers without ablations).
+- **Evidence:** §8a (method-first and error-first queries find relevant work in one call; 20 of 29 agent queries contain "dual-phase steel" and returned neither Training Tricks nor DeCost 2019; the one ablation read, DeCost 2019 in colab-B2-r2 try 2, came from a query without that phrase).
 - **Test:** share of queries without the domain phrase; number of distinct papers read per run (v1.2: 15 over 5 runs).
 
 ### R2. A research phase before try 1 (new)
