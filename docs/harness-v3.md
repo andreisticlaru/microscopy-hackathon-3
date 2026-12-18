@@ -198,7 +198,7 @@ How B3 changes models:
 | Loop v1 (17 Dec only) | `src/mh3/agent/loop.py` (also holds `TRIES`, `b0_device`, `check_platform`, `noise_band`) |
 | Start script | `scripts/run_agent.py` |
 | Roles and sub-agent tools | `src/mh3/agent/loop_v2.py` (`_tools`, `_research`, `_analyse`, `_critique`, `research_phase`) |
-| Card, checks, critic review | `src/mh3/agent/card.py` (`HypothesisCard`, `CardSet`, `CardReview`, `card_rule_problems`, `keep_rule_line`) |
+| Card, checks, critic review | `src/mh3/agent/card.py` (`HypothesisCard` for loop v1, `CardV3` for loop v2, `CardSet`, `CardReview`, `card_rule_problems`, `keep_rule_line`) |
 | Keep rule and verdict | `src/mh3/config.py` (`keep_change`, `KEEP_MIN_IOU_GAIN`, `KEEP_MAX_FRAC_MAE_WORSE_PP`); `verdict` in `src/mh3/agent/card.py` |
 | Memory | `src/mh3/agent/memory.py` (`TrackMemory`) |
 | Skills | `src/mh3/agent/skills/*.md`, `manifest.json`, `README.md`; wiring `src/mh3/agent/skills_wiring.py` |
@@ -331,6 +331,6 @@ Open risks:
 - **Heat guard and cooldown are off by default.** Turning them on changes the compute conditions.
 - **`.gitignore` does not cover** `results/agent_memory`, `results/agent_traces`, `results/literature`, `results/logbook` or weights under a sub-folder. Keep `MH3_RESULTS` outside the repo.
 - **The 12-call research phase differs from the team decision "4 calls per try"** in CLAUDE.md. Andrei agreed on 18 Dec, but the team must be told before the comparison run.
-- **Loop v1 keeps its own schemas.** `loop.py` uses `AnalysisV1` and the v1 card, so v1 behaves as it did. A separate `CardV3` class for loop v2 is being added; until then both loops share `HypothesisCard` in `src/mh3/agent/card.py`.
+- **Loop v1 keeps its own schemas.** `loop.py` uses `AnalysisV1` and the v1 card, so v1 behaves as it did. Loop v2 has its own card class, `CardV3`, in `src/mh3/agent/card.py`.
 - A crash in the middle of a try leaves a run folder without a logbook row, and its LLM cost is in no row.
 - No script sums `human_minutes`, `wall_seconds`, `llm.seconds` or `llm.errors`; setup effort has no field.

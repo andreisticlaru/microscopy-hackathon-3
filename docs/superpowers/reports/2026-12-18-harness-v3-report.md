@@ -29,17 +29,18 @@ Branch `feat/t5-t7-harness-v1-3`, draft PR #57 into `dev` ("Part of #21"). All 1
 | 13 | Literature tool fixes | 8d33f4c |
 | 14 | Cost per step, version registry entry | 454779d, 0bdb4bf |
 | 15 | Corrected analysis docs, packet replay records, guide | 1933ac7, 5bd2b5e, 29976ec, 2fa1e47 |
+| after review | v1 card schema kept (loop v2 uses `CardV3`), one revise per try then the critic must pick, exact gain, registry entry rebuilt | e223b42, b9c6042 |
 
 Every task was built test first by an Opus sub-agent. Tasks 1 to 13 and the parts of 12 and 14 had a separate Opus reviewer. The fixes from those reviews are in the commits above, except the points listed in section 7.
 
-Tests on the final code state (`tests/test_agent.py test_card.py test_models.py test_skills.py test_briefing.py test_memory.py test_literature.py`), last lines of `pytest -q`:
+Tests on the final code state (`tests/test_agent.py test_card.py test_models.py test_skills.py test_briefing.py test_memory.py test_literature.py test_registry.py`, at b9c6042), last lines of `pytest -q`:
 
 ```
 .....                                                                    [100%]
-221 passed in 42.74s
+230 passed in 42.65s
 ```
 
-The last full suite run that finished was on Tasks 1 to 7: exit code 0. The full suite on the final state was still running when this report was written; its result is in the PR as a comment or a follow-up commit.
+Full suite: `310 passed in 430.29s` on the same code as e223b42 (the build worktree, before the registry and the docs commits were added; those add `tests/test_registry.py`, 4 tests, which is in the run above).
 
 The baseline before this work was 110 passed.
 
@@ -107,7 +108,13 @@ The baseline before this work was 110 passed.
 
 Not done with real models: no API access on the build machine (section 2). Instead `scripts/bridge_sim.py` ran the real loop v2 with a fake training runner, and sub-agents answered in place of the models. So there is no real cost figure.
 
-The two simulated runs (B2 and B3, 2 tries each) were started but had not finished when this report was written. Their result follows in the PR. Until then treat the checks below as open.
+Both simulated runs (B2 and B3, 2 tries each) stopped early: making the sim data and the B0 reference on the CPU took most of the time. Both got through the start of the research phase and no try ran. So cards per try, the critic's pick, the analyst's image blocks and the logbook row are **not checked by a simulated run**; they are covered by unit tests only. What the two runs did show:
+
+- The research phase starts once, before try 1, with 12 calls. The researcher loads the skills `research` and `read-figure`.
+- B3: the main agent loads `propose`, `research`, `read-figure` and `model-choice`, sees the model use per role, and has the tool `choose_model`. The researcher ran as Sonnet, the main agent as Opus.
+- The memory file had 2 entries after the phase (`literature`, `brief`).
+- A wrong `submit_findings` (a string where a list is expected) gave a tool error and one more turn. No traceback anywhere.
+- **Without network the first `search_papers` call hung for more than 2.5 minutes** (40 s timeout, retries, several sources). See risk 2 in section 7.
 
 Before the GPU run, do one real dry run per track with the fake runner and the real models. It costs a few dollars and checks the same points with the real API:
 
@@ -140,10 +147,10 @@ The criterion was not changed. To test half 2 fairly, rerun the replay with the 
 Found by the last reviews. Not fixed, for lack of time. The first two matter for the comparison.
 
 1. **Resume refills the literature budget of the interrupted try.** After a crash inside a try, the rerun gets a fresh 4 calls (`loop_v2.py`, `run_track`, `lit.start_try`). The research phase is safe. If a run crashes mid-try, note it in the hand-in.
-2. **The v1 card schema changed.** `HypothesisCard` in `card.py` is shared with loop v1 and now requires `expected_iou_gain`. Loop v1 on this branch is therefore not the 17 Dec harness. It also reads the v3 skills. Exact reproduction of the 17 Dec runs needs commit `3923a17`.
-3. **A strict critic can block runs.** After the one allowed revise, a second `revise` with no pick sends the main agent back again without a run, until the 80-call guard.
+2. **A dead or slow network makes the research phase very slow.** One literature search can take minutes before it gives up, and the phase has 12 calls. Check that the hub reaches the literature sources before you start (one `search_papers` call), or the phase can cost an hour before try 1.
+3. **Loop v1 on this branch reads the v3 skills.** Its card schema is back to the v1 form (e223b42), but exact reproduction of the 17 Dec runs still needs commit `3923a17`.
 4. **Tell the team about the 12 literature calls.** The research phase has its own budget of 12 calls per track. CLAUDE.md lists "4 calls per try" as a team decision.
 5. **Sub-agent prompts name the track.** The state text starts with "Track B2." or "Track B3." and the critic and analyst see it. One token differs between the arms.
 6. **Paper text without a data mark** in three places of the literature tool: titles and abstract snippets in search results, table captions in the read header, and the "closest sentence" in a rejected card's reply.
 7. **A crash during training pays the run twice** and leaves no logbook row for the killed run.
-8. **Small ones:** `actual_iou_gain` is rounded to 4 places and can read 0.005 next to a revert. `gray_mean` is empty when `MH3_DATA` is unset and the run starts outside the repo root. `scripts/agent_gui.py` (loop v1) has no platform check. The analyst is told not to name settings, but code does not check it. `MH3_RESULTS` must be outside the repo (`.gitignore` does not cover the new folders). Heat guard and cooldown are off by default.
+8. **Small ones:** `gray_mean` is empty when `MH3_DATA` is unset and the run starts outside the repo root. `scripts/agent_gui.py` (loop v1) has no platform check. The analyst is told not to name settings, but code does not check it. `MH3_RESULTS` must be outside the repo (`.gitignore` does not cover the new folders). Heat guard and cooldown are off by default.
