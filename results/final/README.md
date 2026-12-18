@@ -1,6 +1,6 @@
 # Final results: B0, B2, B3 (harness v3.0.0, NVIDIA A100-SXM4-40GB)
 
-Made by `scripts/final_results.py` from `results/colab_a100/` (B0 summary, B2/B3 logbooks). All scores are on the **20 validation images** of `data/splits/split_v2.json`; the one test scoring was not run. Same GPU for all three tracks, 8 minutes of training per run. No B1 (no time). Numbers in `final_results.json`.
+Made by `scripts/final_results.py` from `results/colab_a100/` (B0 summary, B2/B3 logbooks). All scores are on the **20 validation images** of `data/splits/split_v2.json`; the one test scoring was not run. Same GPU for all three tracks, 8 minutes of training per run. No B1 (no time). Numbers in `final_results.json`. Earlier runs (v1.2.0 on Colab L4, v1.2.1 on the hub V100) next to these: [`all_runs.md`](all_runs.md).
 
 ## 1. Accuracy (validation, 20 images)
 

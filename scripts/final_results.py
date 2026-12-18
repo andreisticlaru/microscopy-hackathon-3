@@ -86,7 +86,8 @@ def main(argv=None):
     L = [f"# Final results: B0, B2, B3 (harness v3.0.0, {b0['device']})", "",
          "Made by `scripts/final_results.py` from `results/colab_a100/` (B0 summary, B2/B3 logbooks). "
          "All scores are on the **20 validation images** of `data/splits/split_v2.json`; the one test scoring was not run. "
-         "Same GPU for all three tracks, 8 minutes of training per run. No B1 (no time). Numbers in `final_results.json`.", "",
+         "Same GPU for all three tracks, 8 minutes of training per run. No B1 (no time). Numbers in `final_results.json`. "
+         "Earlier runs (v1.2.0 on Colab L4, v1.2.1 on the hub V100) next to these: [`all_runs.md`](all_runs.md).", "",
          "## 1. Accuracy (validation, 20 images)", "",
          f"B0 is the mean ± std of 3 seeds. B2 and B3 are the best kept configuration of each track, one seed each.", "",
          "| | B0 baseline (3 seeds) | B2 single LLM | B3 LLM per role |", "|---|---|---|---|"]
@@ -136,7 +137,65 @@ def main(argv=None):
           "- `error_maps/`: error maps of the kept runs for the hardest field (85) and a typical one (101). "
           "All 20 maps per run are in the run folders locally (gitignored).", ""]
     open(os.path.join(a.out, "README.md"), "w", encoding="utf-8").write("\n".join(L))
+    all_runs(a.out)
     print("wrote", a.out)
+
+
+REG = os.path.join(REPO, "harness", "registry", "runs")
+A100 = os.path.join(REPO, "results", "colab_a100")
+# (run, track, harness version, where it ran, clock of the logbook times, logbook, B0 rows of the same GPU)
+ALL_RUNS = [
+    ("colab-B2-r1", "B2", "v1.2.0", "Colab L4", "UTC", f"{REG}/colab-B2-r1/logbook.jsonl", f"{REG}/colab-B0/logbook.jsonl"),
+    ("colab-B3", "B3", "v1.2.0", "Colab L4", "UTC", f"{REG}/colab-B3/logbook.jsonl", f"{REG}/colab-B0/logbook.jsonl"),
+    ("colab-B2-r2", "B2", "v1.2.0", "Colab L4", "UTC", f"{REG}/colab-B2-r2/logbook.jsonl", f"{REG}/colab-B0/logbook.jsonl"),
+    ("hub-B2", "B2", "v1.2.1", "TU Wien hub V100", "hub clock", f"{REG}/hub-B2/logbook.jsonl", f"{REG}/hub-B0/logbook.jsonl"),
+    ("hub-B3", "B3", "v1.2.1", "TU Wien hub V100", "hub clock", f"{REG}/hub-B3/logbook.jsonl", f"{REG}/hub-B0/logbook.jsonl"),
+    ("a100-B2", "B2", "v3.0.0", "Colab A100 (agent on a laptop)", "Vienna", f"{A100}/logbook/B2.jsonl", f"{A100}/b0_rows.jsonl"),
+    ("a100-B3", "B3", "v3.0.0", "Colab A100 (agent on a laptop)", "Vienna", f"{A100}/logbook/B3.jsonl", f"{A100}/b0_rows.jsonl"),
+]
+
+
+def all_runs(out):
+    """Every B2/B3 run we have, each against the B0 of its own GPU."""
+    short = {"flips+brightness+scale": "scale aug.", "flips+brightness": "brightness aug.", "unetplusplus": "U-Net++"}
+    fmt = lambda ch: " + ".join(f"{short.get(str(v), v)}" if k in ("augment", "arch") else f"{k} {v}" for k, v in ch.items())  # noqa: E731
+    L = ["# All agent runs: B2 and B3 across harness versions and GPUs", "",
+         "Made by `scripts/final_results.py`. Martensite IoU on the 20 validation images of split_v2, one seed per try, "
+         "4 tries of 8 min each per run. Each run is compared only with the B0 (3 seeds) **of the same GPU**: B0 differs by "
+         "GPU (V100 0.803, L4 0.800, A100 0.808), so scores across GPUs are not comparable. Validation only; no test scoring.", "",
+         "| run | track | harness | where | date, time (clock) | own B0 | best kept IoU | Δ vs own B0 | highest IoU seen | kept changes | fraction MAE of kept (pp) | LLM calls | LLM cost |",
+         "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+    tries = []
+    for run, track, ver, where, clock, log, b0f in ALL_RUNS:
+        rows, b0 = read_jsonl(log), [r["val"]["iou_martensite"] for r in read_jsonl(b0f)]
+        ref = sum(b0) / len(b0)
+        kept = [r for r in rows if r["decision"] == "keep"]
+        best = kept[-1]["val"] if kept else None
+        t0, t1 = rows[0]["time"], rows[-1]["time"]
+        L.append(f"| {run} | {track} | {ver} | {where} | {t0[:10]}, {t0[11:16]}–{t1[11:16]} ({clock}) | {ref:.4f} | "
+                 + (f"{best['iou_martensite']:.4f} | {best['iou_martensite'] - ref:+.4f}" if best else "none kept | –")
+                 + f" | {max(r['val']['iou_martensite'] for r in rows):.4f} | {' ; '.join(fmt(r['change']) for r in kept) or '–'} | "
+                 + (f"{best['frac_mae_pp']:.2f}" if best else "–")
+                 + f" | {sum(r['llm']['calls'] for r in rows)} | ${sum(r['llm']['cost_usd'] for r in rows):.2f} |")
+        tries.append(f"- **{run}** ({ver}, {where}): " + " · ".join(
+            f"{r['try']} {fmt(r['change'])} {r['val']['iou_martensite']:.4f} {'**kept**' if r['decision'] == 'keep' else 'reverted'}" for r in rows))
+    L += ["", "## Reading", "",
+          "- The two L4 B2 runs used the same code and kept the same two changes (scale aug., lr 0.001), "
+          "ending 0.0042 apart: that is the run-to-run spread of one agent.",
+          "- Every B2 run kept something. B3 kept nothing on the hub (v1.2.1) and kept one change in the other two runs.",
+          "- v3.0.0 is the only version that combined changes in one try (B2 tries 2 and 3) and the only one that kept crop 256; "
+          "B2 and B3 both kept it.",
+          "- Gains are one seed per try against a 3-seed B0 (L4 seed range 0.012, A100 std 0.0043), so none is proven without more seeds.",
+          "", "## Every try", "", "Try number, change in that try (on top of what was kept), martensite IoU, decision.", ""] + tries
+    L += ["", "## Versions", "",
+          "- **v1.2.0** (commit 27d829f): fixed pipeline (`loop.py`), one change per try. Run on Colab L4 on 17 Dec.",
+          "- **v1.2.1** (commit 3923a17): v1.2.0 plus two logging fixes. The official hub run, 17 Dec.",
+          "- **v3.0.0** (branch feat/t5-t7-harness-v1-3): loop v2 with one main agent session, researcher, analyst and critic as "
+          "sub-agents, track memory, a research phase (12 literature calls) and 2–3 cards per try. Run on 18 Dec; the agent ran on "
+          "a laptop and trained on a Colab A100, not on the hub V100 as first planned. See `docs/harness-v3.md`.", "",
+          "Sources: `harness/registry/runs/<run>/logbook.jsonl` (v1.2 runs), `results/colab_a100/logbook/` (v3.0.0 runs), "
+          "B0 rows from `harness/registry/runs/{hub,colab}-B0/` and `results/colab_a100/b0_rows.jsonl`.", ""]
+    open(os.path.join(out, "all_runs.md"), "w", encoding="utf-8").write("\n".join(L))
 
 
 def b0_default(k):
