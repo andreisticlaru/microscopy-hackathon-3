@@ -1,6 +1,7 @@
 """Agent loop v2 for B2 and B3 (harness v3): one main agent per track, sub-agents as its tools. v1 (loop.py) is
 the fixed pipeline.
 
+Before try 1 the researcher runs once alone (the research phase, its own 12 literature calls) and writes a brief.
 The main ReAct agent keeps one session for the whole track and decides its own order. It reaches the literature
 only through the researcher (ask_researcher), runs experiments (run_experiment: code checks, then the critic),
 and asks the analyst what the errors of a run show (analyse_run). Each sub-agent is a fresh, short agent with
@@ -40,6 +41,13 @@ from mh3.config import B0_CONFIG, keep_change
 
 MAIN_CALLS = 80  # cost guard for one track (about 20 model turns per run), not a research limit
 SUB_CALLS = {"researcher": 10, "analyst": 4, "critic": 3}  # model calls per sub-agent call
+RESEARCH_PHASE_CALLS = 12  # literature calls of the research phase before try 1, same in B2 and B3 (team, 18 Dec)
+RESEARCH_PHASE_MODEL_CALLS = RESEARCH_PHASE_CALLS + 4  # every literature call, submit_findings, the last reply
+PHASE_QUESTION = (
+    "What limits the accuracy of phase segmentation in SEM images of ferrite and martensite, what is known about "
+    "each kind of setting in the menu (architecture, encoder, loss, class weight, augmentation, crop, learning rate, "
+    "post-processing) when training time is fixed, and which papers test such settings on micrographs? Ask method "
+    "questions without material words and error questions with them.")
 # the main session only: old tool output (paper text, findings) is cleared past 60k tokens; the notes stay in memory
 MAIN_MIDDLEWARE = [ContextEditingMiddleware(edits=[ClearToolUsesEdit(
     trigger=60000, keep=3, clear_tool_inputs=False, exclude_tools=["run_experiment", "show_state"])])]
@@ -47,7 +55,8 @@ MAIN_MIDDLEWARE = [ContextEditingMiddleware(edits=[ClearToolUsesEdit(
 LIMIT_TEXT, ERROR_TEXT = "Model call limits exceeded", "Model call failed after"
 
 KINDS = {"method": "This is a method question: it asks how a training setting or method behaves in general.",
-         "error": "This is an error question: it starts from an error seen in a run."}
+         "error": "This is an error question: it starts from an error seen in a run.",
+         "phase": "This is the research phase before the first run. Its notes go to every later prompt of this track."}
 
 
 class ResearchQuestion(BaseModel):
@@ -200,7 +209,8 @@ class AgentLoopV2:
     def _researcher_prompt(self, question, kind):
         return "\n\n".join([
             self.memory.text(),
-            f"Question from the main agent: {question}\n{KINDS[kind]}",
+            f"{'Question for the research phase' if kind == 'phase' else 'Question from the main agent'}: {question}\n"
+            f"{KINDS[kind]}",
             f"Literature calls left: {self.lit.calls_left()}. Each search or read uses one. Do not send a search "
             "listed above again. Read a paper listed above again only with a new question.",
             "When you are done, call submit_findings once. Give each claim with its passage id and a quote copied "
@@ -290,6 +300,29 @@ class AgentLoopV2:
         self.analyses.append(data)
         self.emit("analysis", analysis=data)
         return json.dumps(data, indent=1, ensure_ascii=False)
+
+    # ------------------------------------------------------------------ research phase (before try 1)
+
+    def research_phase(self):
+        """Run the researcher once before try 1 with its own budget of RESEARCH_PHASE_CALLS literature calls and
+        write its brief to memory. Skipped when literature is off, when a run exists, or when memory has a brief
+        (a resume). After a crash in the phase, the rerun gets only the calls the phase has left."""
+        if self.lit is None or self.rows or self.memory.entries("brief"):
+            return
+        self.emit("step", step="research_phase")
+        self.lit.start_phase("research", RESEARCH_PHASE_CALLS)
+        done = self.lit.try_summary(0)  # calls an interrupted phase already made (failed ones count, refused not)
+        self.lit.calls = min(RESEARCH_PHASE_CALLS, sum(done.get(k, 0) for k in (
+            "searches", "full_text_reads", "abstract_reads", "failed_calls")))
+        text, findings = self._research(PHASE_QUESTION, "phase", step="research_phase",
+                                        calls=RESEARCH_PHASE_MODEL_CALLS, try_number=0)
+        brief = {"claims": (findings or {}).get("claims", []), "open": (findings or {}).get("open", []),
+                 "failed_calls": self.lit.try_summary(0).get("failed_calls", 0)}
+        if findings is None:  # no checked findings: say why, so the notes do not look like an empty search
+            brief["researcher"] = (text.split(". Nothing was stored")[0][:300] if text.startswith("researcher failed")
+                                   else "the researcher gave no checked findings")
+        self.memory.add("brief", 0, brief)
+        self.emit("brief", brief=brief)
 
     # ------------------------------------------------------------------ state
 
@@ -574,6 +607,7 @@ class AgentLoopV2:
         self.emit("track_start", track=self.track, tries=self.tries, done=len(self.rows), b0_summary=self.summary_path,
                   memory=self.memory.path)
         if len(self.rows) < self.tries:
+            self.research_phase()
             if self.lit is not None:
                 self.lit.start_try(len(self.rows) + 1)
             how = ("Ask the researcher with ask_researcher when you need the literature. " if self.lit is not None

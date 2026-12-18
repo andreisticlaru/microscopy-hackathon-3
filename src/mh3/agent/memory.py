@@ -228,6 +228,8 @@ class TrackMemory:
             lines.append(f"Open question: {_end(q)}")
         if d.get("failed_calls"):
             lines.append(f"Literature calls that failed in the research phase: {d['failed_calls']}.")
+        if d.get("researcher"):  # why the phase has no checked findings
+            lines.append(f"Research phase: {_end(d['researcher'])}")
         return lines
 
     def _literature_lists(self, entries: list[dict]) -> list[str]:

@@ -329,31 +329,56 @@ def test_resume_keeps_memory_and_runs(tmp_path, summary):
 
 
 class ReadingLit(FakeLit):
-    """FakeLit with the two literature tools: every call spends one of the try's calls, no network."""
+    """FakeLit with the two literature tools and the research phase, like the session: a budget per try (4) or per
+    phase, refused calls cost nothing, rows logged by try (0 in the phase). No network."""
 
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, phase_rows=0):
         super().__init__()
-        self.left, self.fail = 4, fail
+        self.fail, self.phases, self.phase, self.limit, self.calls = fail, [], None, 4, 0
+        # calls an earlier, interrupted research phase already made (a crash before its brief)
+        self.rows = [{"try": 0, "tool": "search_papers", "status": "ok"} for _ in range(phase_rows)]
 
     def start_try(self, n):
         super().start_try(n)
-        self.left = 4
+        self.phase, self.limit, self.calls = None, 4, 0
+
+    def start_phase(self, name, calls):
+        self.phases.append((name, calls))
+        self.phase, self.limit, self.calls = name, calls, 0
 
     def calls_left(self):
-        return self.left
+        return max(0, self.limit - self.calls)
+
+    def _call(self, tool, args):
+        if self.calls >= self.limit:
+            return {"tool": tool, "status": "refused", **args}
+        self.calls += 1
+        row = {"try": 0 if self.phase else self.tries[-1], "tool": tool, "status": "error" if self.fail else "ok", **args}
+        if self.fail:
+            row["error"] = "HTTP 429"
+        self.rows.append(row)
+        return row
+
+    def try_summary(self, t):
+        rows = [r for r in self.rows if r["try"] == t]
+        ok = [r for r in rows if r["status"] == "ok"]
+        return {"try": t, "searches": sum(1 for r in ok if r["tool"] == "search_papers"),
+                "full_text_reads": sum(1 for r in ok if r["tool"] == "read_paper"), "abstract_reads": 0,
+                "failed_calls": sum(1 for r in rows if r["status"] == "error")}
 
     def search_papers(self, query, why=""):
-        self.left -= 1
-        if self.fail:
-            return "search_papers failed: HTTP 429", {"tool": "search_papers", "status": "error", "query": query,
-                                                      "why": why, "error": "HTTP 429"}
-        return f"Search: {query}\n[1] openalex:W1 | A paper", {"tool": "search_papers", "status": "ok",
-                                                                "query": query, "why": why}
+        row = self._call("search_papers", {"query": query, "why": why})
+        return (f"search_papers failed: {row['error']}" if row["status"] == "error"
+                else f"Search: {query}\n[1] openalex:W1 | A paper"), row
 
     def read_paper(self, paper_id, question="", section=None):
-        self.left -= 1
-        return "[W1/P1 | Results]\nsome words", {"tool": "read_paper", "status": "ok", "paper_id": paper_id,
-                                                  "question": question, "paper": {"id": "openalex:W1"}}
+        row = self._call("read_paper", {"paper_id": paper_id, "question": question})
+        if row["status"] == "ok":
+            row["paper"] = {"id": "openalex:W1"}
+        return "[W1/P1 | Results]\nsome words", row
+
+
+PHASE = []  # the researcher's run in the research phase before try 1: no call, no findings
 
 
 def finding(passage, claim="Smaller steps change the result."):
@@ -380,14 +405,14 @@ def test_researcher_writes_memory(tmp_path, summary):
                   call("read_paper", {"paper_id": "W1", "question": "what loss?"}, 1)]
     main = [call("ask_researcher", {"question": "What does focal loss change?", "kind": "method"}, 0),
             call("finish", {"summary": "read only"}, 1)]
-    make_v2(tmp_path, summary, script({"main": [main], "researcher": [researcher]}), fake_runner(0.82),
+    make_v2(tmp_path, summary, script({"main": [main], "researcher": [PHASE, researcher]}), fake_runner(0.82),
             lit=lit).run_track()
     mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
     lit_entries = [e["data"] for e in mem.entries("literature")]
     assert len(lit_entries) == 2
     assert lit_entries[0] == {"tool": "search_papers", "query": "Focal  loss", "why": "class balance"}
     assert lit_entries[1] == {"tool": "read_paper", "paper": "openalex:W1", "question": "what loss?", "section": None}
-    assert mem.queries() == {"focal loss"} and lit.left == 2  # both calls came out of the try's budget
+    assert mem.queries() == {"focal loss"} and lit.calls_left() == 2  # both calls came out of the try's budget
 
 
 def test_researcher_quotes_checked_and_prompt_has_notes(tmp_path, summary):
@@ -399,7 +424,7 @@ def test_researcher_quotes_checked_and_prompt_has_notes(tmp_path, summary):
     researcher = [call("submit_findings", {"claims": [finding("P1"), finding("P9")], "open": ["why thin regions?"]})]
     main = [call("ask_researcher", {"question": "Why are thin regions missed?", "kind": "error"}, 0),
             call("finish", {"summary": "s"}, 1)]
-    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [researcher]}), fake_runner(0.82),
+    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [PHASE, researcher]}), fake_runner(0.82),
                    lit=ReadingLit(), tracer=tracer)
     loop.run_track()
     quotes = [e["data"] for e in mem.entries("literature") if e["data"]["tool"] == "quote"]
@@ -407,7 +432,8 @@ def test_researcher_quotes_checked_and_prompt_has_notes(tmp_path, summary):
     reply = tool_outputs(tracer, "Researcher findings")[0]
     assert "P1: Smaller steps change the result." in reply and "why thin regions?" in reply
     assert "Dropped quotes" in reply and "P9" in reply.split("Dropped quotes")[1]
-    prompt = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "researcher")
+    prompt = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "researcher"
+                  and e["step"] == "research")
     assert '"learning rate budget"' in prompt and "error question" in prompt
     assert loop.router.failures["researcher"] == 0
 
@@ -454,7 +480,7 @@ def test_failed_subagent_is_recorded(tmp_path, summary):
     main = [call("ask_researcher", {"question": "lr?", "kind": "method"}, 0), call("run_experiment", card(), 1),
             call("analyse_run", {"run": 1}, 2), call("finish", {"summary": "s"}, 3)]
     blank = [AIMessage(content=" ")]  # no text (the fake stream skips a message with no content at all)
-    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [blank],
+    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [PHASE, blank],
                                               "critic": [go()], "analyst": [[AIMessage(content="no tool")]]}),
                    fake_runner(0.82), lit=ReadingLit(), tracer=tracer)
     loop.run_track()
@@ -472,7 +498,7 @@ def test_researcher_call_limit_is_failure(tmp_path, summary, monkeypatch):
     tracer = Tracer(str(tmp_path / "t.txt"))
     researcher = [call("search_papers", {"query": "q", "why": "w"}, 0)]  # the second model call is over the limit
     main = [call("ask_researcher", {"question": "lr?", "kind": "method"}, 0), call("finish", {"summary": "s"}, 1)]
-    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [researcher]}), fake_runner(0.82),
+    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [PHASE, researcher]}), fake_runner(0.82),
                    lit=ReadingLit(), tracer=tracer)
     loop.run_track()
     out = tool_outputs(tracer, "researcher failed: ")
@@ -515,7 +541,7 @@ def test_main_agent_alone_gets_context_editing(tmp_path, summary, monkeypatch):
     inner = script({"main": [[call("ask_researcher", {"question": "lr?", "kind": "method"}, 0),
                               call("run_experiment", card(), 1), call("analyse_run", {"run": 1}, 2),
                               call("finish", {"summary": "s"}, 3)]],
-                    "researcher": [[]], "critic": [go()], "analyst": [analysis()]})
+                    "researcher": [PHASE, []], "critic": [go()], "analyst": [analysis()]})
 
     def factory(name, role, meter):
         m = inner(name, role, meter)
@@ -525,5 +551,106 @@ def test_main_agent_alone_gets_context_editing(tmp_path, summary, monkeypatch):
     main = [mw for names, mw in built if "run_experiment" in names]
     subs = [mw for names, mw in built if "run_experiment" not in names]
     assert len(main) == 1 and "ContextEditingMiddleware" in main[0]
-    assert len(subs) == 3 and all("ContextEditingMiddleware" not in mw for mw in subs)
-    assert {("main", "propose"), ("researcher", "research"), ("critic", "critic"), ("analyst", "analyse")} <= set(steps)
+    assert len(subs) == 4  # research phase, researcher, critic, analyst
+    assert all("ContextEditingMiddleware" not in mw for mw in subs)
+    assert {("main", "propose"), ("researcher", "research_phase"), ("researcher", "research"), ("critic", "critic"),
+            ("analyst", "analyse")} <= set(steps)
+
+
+# ---------------------------------------------------------------------- v3: research phase before try 1 (Task 6)
+
+
+def phase_runs(tracer):
+    return [e for e in tracer.history if e["kind"] == "agent_start" and e.get("step") == "research_phase"]
+
+
+def test_research_phase_runs_once_and_resumes(tmp_path, summary):
+    from mh3.agent.loop_v2 import PHASE_QUESTION, RESEARCH_PHASE_CALLS
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    lit, tracer = ReadingLit(), Tracer(str(tmp_path / "t.txt"))
+    phase = [call("search_papers", {"query": "segmentation errors", "why": "w"}, 0),
+             call("read_paper", {"paper_id": "W1", "question": "q"}, 1),
+             call("submit_findings", {"claims": [finding("P1", "Boundaries are hard.")], "open": ["what limits recall?"]}, 2)]
+    main = [call("run_experiment", card(), 0)]  # the agent stops after run 1 of 2: a rerun goes on
+    make_v2(tmp_path, summary, script({"main": [main], "researcher": [phase], "critic": [go()]}), fake_runner(0.82),
+            tries=2, lit=lit, tracer=tracer).run_track()
+    mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
+    briefs = mem.entries("brief")
+    assert len(briefs) == 1 and briefs[0]["try"] == 0
+    assert briefs[0]["data"] == {"claims": [finding("P1", "Boundaries are hard.")], "open": ["what limits recall?"],
+                                 "failed_calls": 0}
+    assert lit.phases == [("research", RESEARCH_PHASE_CALLS)] and lit.tries == [1, 2]  # try 1 starts after the phase, try 2 after run 1
+    assert [r["try"] for r in lit.rows] == [0, 0]  # the phase's calls are logged as try 0
+    prompt = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e.get("step") == "research_phase")
+    assert PHASE_QUESTION in prompt
+    main_prompt = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "main")
+    assert "Boundaries are hard." in main_prompt  # the brief reaches the main agent through the notes
+    # rerun on the same results dir: the brief is there, so no second phase
+    lit2, tracer2 = ReadingLit(), Tracer(str(tmp_path / "t2.txt"))
+    make_v2(tmp_path, summary, script({"main": [[call("run_experiment", card(lr="0.0001"), 0)]], "critic": [go()]}),
+            fake_runner(0.80), tries=2, lit=lit2, tracer=tracer2).run_track()
+    assert phase_runs(tracer2) == [] and lit2.phases == [] and len(mem.entries("brief")) == 1
+
+
+def test_research_phase_with_literature_down(tmp_path, summary):
+    """Review Focus 5: every literature call fails in the phase; the brief says so and try 1 runs."""
+    from mh3._deps import read_rows
+    from mh3.agent.memory import TrackMemory
+    phase = [call("search_papers", {"query": f"q{i}", "why": "w"}, i) for i in range(3)]  # then it stops
+    main = [call("run_experiment", card(), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "researcher": [phase], "critic": [go()]}), fake_runner(0.82),
+            lit=ReadingLit(fail=True)).run_track()
+    mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
+    brief = mem.entries("brief")[0]["data"]
+    assert brief["claims"] == [] and brief["failed_calls"] == 3
+    assert "Literature calls that failed in the research phase: 3." in mem.text()
+    assert [e["data"].get("error") for e in mem.entries("literature")] == ["HTTP 429"] * 3
+    assert read_rows("B2", str(tmp_path / "res"))[0]["status"] == "ok"
+
+
+def test_research_phase_model_failure_still_writes_brief(tmp_path, summary):
+    from mh3._deps import read_rows
+    from mh3.agent.memory import TrackMemory
+    loop = make_v2(tmp_path, summary, script({"main": [[call("run_experiment", card(), 0)]],
+                                              "researcher": [[AIMessage(content=" ")]], "critic": [go()]}),
+                   fake_runner(0.82), lit=ReadingLit())
+    loop.run_track()
+    brief = TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("brief")[0]["data"]
+    assert brief["claims"] == [] and brief["researcher"].startswith("researcher failed: ")
+    assert "Research phase: researcher failed: it ended without findings and without text." in \
+        TrackMemory.for_track(str(tmp_path / "res"), "B2").text()
+    assert loop.router.failures["researcher"] == 1 and len(read_rows("B2", str(tmp_path / "res"))) == 1
+
+
+def test_phase_calls_capped_across_a_crash(tmp_path, summary):
+    """An interrupted phase made 9 calls but wrote no brief: the rerun phase gets the 3 that are left."""
+    from mh3.agent.loop_v2 import RESEARCH_PHASE_CALLS
+    lit, seen = ReadingLit(phase_rows=9), []
+    orig = lit.search_papers
+
+    def search(query, why=""):
+        seen.append(lit.calls_left())
+        return orig(query, why)
+    lit.search_papers = search
+    phase = [call("search_papers", {"query": "q", "why": "w"}, 0)]
+    make_v2(tmp_path, summary, script({"main": [[]], "researcher": [phase]}), fake_runner(0.82), lit=lit).run_track()
+    assert RESEARCH_PHASE_CALLS == 12 and seen == [3]
+
+
+def test_phase_same_for_b2_and_b3(tmp_path, summary):
+    from mh3.agent.loop_v2 import RESEARCH_PHASE_CALLS
+    for track in ("B2", "B3"):
+        lit = ReadingLit()
+        make_v2(tmp_path / track, summary, script({"main": [[]], "researcher": [PHASE]}), fake_runner(0.82),
+                track=track, lit=lit).run_track()
+        assert lit.phases == [("research", RESEARCH_PHASE_CALLS)]
+
+
+def test_no_phase_when_literature_is_off(tmp_path, summary):
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    make_v2(tmp_path, summary, script({"main": [[call("finish", {"summary": "s"}, 0)]]}), fake_runner(0.82),
+            tracer=tracer).run_track()
+    assert phase_runs(tracer) == [] and TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("brief") == []

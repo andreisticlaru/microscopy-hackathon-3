@@ -613,5 +613,81 @@ class Excluded(Base):
         for word in ("dataset", "leak", "test", "excluded", "blocked", "nnu-net"):
             self.assertNotIn(word, text.lower())
 
+
+class Phase(Base):
+    """A named phase before try 1 (the research phase, plan Task 6) with its own call budget, logged as try 0."""
+
+    def test_phase_budget_is_separate(self):
+        self.lit.start_phase("research", 12)
+        self.assertEqual(self.lit.calls_left(), 12)
+        for i in range(12):
+            _, row = self.lit.search_papers(f"grains {i}", "why")
+            self.assertEqual(row["status"], "ok", i)
+        self.assertEqual(self.lit.calls_left(), 0)
+        text, row = self.lit.search_papers("one more", "why")
+        self.assertEqual(row["status"], "refused")
+        self.assertIn("Limit reached: 12 literature calls for the research phase. No call was made.", text)
+        self.lit.start_try(1)
+        self.assertEqual(self.lit.calls_left(), 4)
+        _, row = self.lit.search_papers("grains", "why")
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(self.lit.calls_left(), 3)
+
+    def test_phase_rows_logged_as_try_zero(self):
+        self.lit.start_phase("research", 12)
+        text, _ = self.lit.search_papers("grains", "why")
+        self.assertIn("Calls left in the research phase: 11.", text)  # a search says the phase, not "this try"
+        self.assertEqual(self.lit.calls_left(), 11)
+        text, _ = self.lit.read_paper("openalex:W1", "loss")
+        self.assertIn("Calls left in the research phase: 10.", text)
+        self.lit.start_try(1)
+        text, _ = self.lit.search_papers("grains", "why")
+        self.assertIn("Calls left in this try: 3.", text)
+        rows = self.rows()
+        self.assertEqual([(r["try"], r.get("phase")) for r in rows], [(0, "research"), (0, "research"), (1, None)])
+        self.assertNotIn("phase", rows[-1])           # rows of a normal try keep their old keys
+        phase = self.lit.try_summary(0)
+        self.assertEqual((phase["searches"], phase["papers_read"], phase["failed_calls"]), (1, 1, 0))
+        self.assertEqual(self.lit.try_summary(1)["searches"], 1)
+        self.assertEqual(self.lit.summary()["searches"], 2)
+        # a restart (new session on the same dir) gets a fresh phase budget; the log keeps the earlier calls
+        lit2 = self.session()
+        lit2.start_phase("research", 12)
+        self.assertEqual(lit2.calls_left(), 12)
+        self.assertEqual(lit2.try_summary(0)["searches"], 1)
+
+    def test_phase_passages_citable_in_later_tries(self):
+        self.lit.start_phase("research", 12)
+        self.lit.read_paper("openalex:W1", "zebra loss learning rate")
+        pid = next(k for k, v in self.lit.served.items() if "zebra loss and a learning rate" in v["text"])
+        self.assertEqual(self.lit.served[pid]["try"], 0)
+        item = {"passage": pid, "quote": "The network was trained with the zebra loss and a learning rate of 0.001",
+                "supports": "loss", "expect": "boundary score up"}
+        self.lit.start_try(1)
+        res = self.lit.check_evidence([item])
+        self.assertTrue(res.ok, res.problems)
+        self.assertEqual(self.lit.try_summary(1)["quotes_accepted"], 1)
+        lit2 = self.session()                          # after a restart, in a later try
+        lit2.start_try(3)
+        self.assertTrue(lit2.check_evidence([item]).ok)
+
+    def test_phase_failed_calls_counted(self):
+        """Literature down during the phase (plan Review Focus 5): failed calls use the budget and are counted."""
+        self.fake.fail = {"api.openalex.org", "content.openalex.org", "export.arxiv.org", "api.crossref.org"}
+        self.lit.start_phase("research", 3)
+        self.lit.search_papers("grains", "why")
+        self.lit.read_paper("openalex:W1", "loss")
+        text, row = self.lit.search_papers("grains again", "why")
+        self.assertEqual(row["status"], "error")
+        self.assertIn("This call still counts. Calls left in the research phase: 0.", text)
+        _, row = self.lit.search_papers("more", "why")
+        self.assertEqual(row["status"], "refused")
+        phase = self.lit.try_summary(0)
+        self.assertEqual((phase["failed_calls"], phase["refused_calls"]), (3, 1))
+        self.lit.start_try(1)
+        self.assertEqual(self.lit.calls_left(), 4)
+        self.assertEqual(self.lit.try_summary(1)["failed_calls"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
