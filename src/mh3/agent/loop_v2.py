@@ -33,8 +33,8 @@ from langchain.agents.middleware import ClearToolUsesEdit, ContextEditingMiddlew
 from pydantic import BaseModel, Field
 
 from mh3._deps import append_row, read_rows
-from mh3.agent.card import (Analysis, Critique, Findings, HypothesisCard, card_config, card_rule_problems,
-                            keep_rule_line, verdict)
+from mh3.agent.card import (Analysis, CardReview, CardSet, Findings, card_config, card_rule_problems,
+                            keep_rule_line, review_problems, verdict)
 from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_device, b0_mean, best_kept,
                             error_pattern, noise_band)
 from mh3.agent.memory import QUOTES_ARE_DATA, TrackMemory
@@ -397,7 +397,7 @@ class AgentLoopV2:
         loop = self
 
         def run_experiment(**kw):
-            return loop._run(HypothesisCard(**kw))
+            return loop._run(CardSet(**kw))
 
         def ask_researcher(question, kind):
             if loop.lit.calls_left() <= 0:
@@ -433,13 +433,14 @@ class AgentLoopV2:
             return "Finished. Reply with one short line."
 
         tools = [StructuredTool.from_function(
-            run_experiment, name="run_experiment", args_schema=HypothesisCard,
-            description="Run one experiment: menu changes plus your hypothesis card. Code checks the card (menu, not "
-                        "run before, quotes verbatim from passages the researcher returned, expected IoU gain at "
-                        "least the keep threshold, interactions when it changes several settings, every passage id "
-                        "cited in evidence), then a reviewer checks "
-                        "the method; a rejection costs no run. Uses one training run (8 min). Returns the scores, the "
-                        "keep decision, the verdict on your prediction and where the errors sit."),
+            run_experiment, name="run_experiment", args_schema=CardSet,
+            description="Run one experiment. Send two or three hypothesis cards that differ in strategy, each with "
+                        "its menu changes. Code checks every card (menu, not run before, quotes verbatim from "
+                        "passages the researcher returned, expected IoU gain at least the keep threshold, "
+                        "interactions when it changes several settings, every passage id cited in evidence) and "
+                        "drops a card that fails. A reviewer then checks the method of the cards left and picks one "
+                        "to run. A rejection costs no run. The picked card uses one training run (8 min). Returns "
+                        "the scores, the keep decision, the verdict on your prediction and where the errors sit."),
             StructuredTool.from_function(
                 analyse_run, name="analyse_run", args_schema=RunNumber,
                 description="Ask the analyst what the errors of a finished run show. It reads the run's scores, "
@@ -461,37 +462,46 @@ class AgentLoopV2:
                             "every quote word for word."))
         return tools
 
-    def _critique(self, card, epochs_line):
+    def _critique(self, shown, notes):
+        """The critic reviews the cards in shown (list of (card, epochs_line)), numbered from 0 as shown.
+        Returns (CardReview or None, error). submit_review records only a review that fits the cards shown;
+        otherwise it answers with the problems, so the critic can try again within its call limit."""
+        from langchain_core.tools import StructuredTool
         holder = {}
-        tool = self._submit_tool("submit_review", Critique, holder, "Submit your review of the proposed run.")
-        _, error = self._sub_run("critic", "critic", [tool], f"{self._state()}\n\nProposed run (author not shown):\n"
-                                                             f"{card.model_dump_json(indent=1)}\n{epochs_line}")
+
+        def submit_review(**kw):
+            review = CardReview(**kw)
+            if problems := review_problems(review, len(shown)):
+                return "Not recorded. Fix this and call submit_review again:\n- " + "\n- ".join(problems)
+            holder["obj"] = review
+            return "Recorded. Reply with one short line."
+        tool = StructuredTool.from_function(submit_review, name="submit_review", args_schema=CardReview,
+                                            description="Submit your review of the proposed cards and the card "
+                                                        "you pick to run.")
+        cards = "\n\n".join(f"Card {j}:\n{c.model_dump_json(indent=1)}\nFor card {j}, {line}"
+                             for j, (c, line) in enumerate(shown))
+        _, error = self._sub_run("critic", "critic", [tool],
+                                 f"{self._state()}\n\nProposed cards for one run (author not shown), numbered from 0 "
+                                 f"in the order shown. Only one can run.\nStrategy notes of the author: {notes}\n\n"
+                                 f"{cards}")
         if "obj" in holder:
             self.router.succeeded("critic")
         else:
             self.router.failed("critic")
-            self.emit("agent_failed", role="critic", reason=error or "it ended without calling submit_review")
-        return holder.get("obj")
+            self.emit("agent_failed", role="critic", reason=error or "it ended without a valid submit_review")
+        return holder.get("obj"), error
 
     def _note_decision(self, row):
         self.memory.add("decision", row["try"], {"change": row.get("change"), "decision": row.get("decision"),
                                                  "reason": row.get("decision_reason")})
 
-    def _reject(self, problems):
-        self.rejected.append(problems)
-        self.emit("check", tool="submit_card", ok=False, problems=problems)
-        return "Rejected, no run used. Fix these and call run_experiment again:\n- " + "\n- ".join(problems)
-
-    def _run(self, card):
-        if self.finished is not None:
-            return "The track is finished."
-        if len(self.rows) >= self.tries:
-            return "No training runs left. Call finish with your summary."
-        cfg, ref, best = self._ref()
+    def _check_card(self, card, cfg):
+        """Code checks on one card (menu, repeat, evidence, Task 9 rules). Returns (problems, change, config,
+        citations)."""
         try:
             change, config = card_config(card, cfg)
         except ValueError as e:
-            return self._reject([str(e)])
+            return [str(e)], None, None, []
         problems, citations = [], []
         if not change or config == cfg:
             problems.append("the card changes nothing in the current best configuration")
@@ -506,24 +516,73 @@ class AgentLoopV2:
                                           for e in card.evidence])
             problems, citations = problems + ev.problems, ev.citations
         problems += card_rule_problems(card)  # E2, E3, E5: threshold, interactions, every passage cited
-        if problems:
-            return self._reject(problems)
+        return problems, change, config, citations
+
+    def _note_review(self, data):
+        """Every review of this try goes to the row (critique) and to memory (kind critique)."""
+        self.critiques.append(data)
+        self.memory.add("critique", len(self.rows) + 1, data)
+        self.emit("critique", critique=data)
+
+    def _reject(self, problems):
+        self.rejected.append(problems)
+        self.emit("check", tool="submit_card", ok=False, problems=problems)
+        return "Rejected, no run used. Fix these and call run_experiment again:\n- " + "\n- ".join(problems)
+
+    def _run(self, card_set):
+        if self.finished is not None:
+            return "The track is finished."
+        if len(self.rows) >= self.tries:
+            return "No training runs left. Call finish with your summary."
+        cfg, ref, best = self._ref()
+        valid, dropped = [], []  # valid: (index in the set, card, change, config, citations)
+        for i, c in enumerate(card_set.cards):
+            problems, change, config, citations = self._check_card(c, cfg)
+            if problems:
+                dropped += [f"card {i}: {p}" for p in problems]
+            else:
+                valid.append((i, c, change, config, citations))
+        if not valid:
+            self.router.note("main", rejected_cards=1)
+            return self._reject(dropped)
+        if dropped:  # the cards left go on; the dropped ones are logged and listed in the reply
+            self.rejected.append(dropped)
+            self.emit("check", tool="submit_card", ok=False, problems=dropped)
         self.emit("check", tool="submit_card", ok=True, problems=[])
-        self.emit("card", card=card.model_dump())
-        epochs_line = self._epochs_line(config)  # C1: what the 8 minutes allow for this architecture and crop
+        for _, c, *_ in valid:
+            self.emit("card", card=c.model_dump())
+        # C1: what the 8 minutes allow for each card's architecture and crop
+        shown = [(c, self._epochs_line(config)) for _, c, _, config, _ in valid]
+        index = [i for i, *_ in valid]  # the critic sees the cards left as 0..k; index maps back to the set
+        dropped_text = ("Cards dropped by code (no run used):\n- " + "\n- ".join(dropped) + "\n") if dropped else ""
+        seen_as = (f"The reviewer saw your cards {index} as cards {list(range(len(index)))}.\n") if dropped else ""
 
         self.emit("step", step="critic")
-        critique = self._critique(card, epochs_line)
-        self.emit("critique", critique=critique.model_dump() if critique else None)
-        # a failed reviewer call is recorded, never read as approval; check_track.py flags the run
-        self.critiques.append(critique.model_dump() if critique else {"verdict": "critic_failed", "issues": []})
-        if critique and critique.verdict == "revise" and not self.revised:
-            self.revised = True  # one revision per run; after that the run goes ahead
-            return ("The reviewer asked for a revision (no run used):\n- " + "\n- ".join(critique.issues)
-                    + f"\nFor this card, {epochs_line}")
+        review, error = self._critique(shown, card_set.strategy_notes)
+        if review is None:  # a failed reviewer call is never read as approval: no run
+            self._note_review({"verdict": "critic_failed", "issues": [], "error": error or "no valid submit_review"})
+            self.emit("step", step="propose")
+            return (f"{dropped_text}The reviewer failed: {error or 'it gave no valid review'}. No run used. "
+                    "Call run_experiment again.")
+        data = {**review.model_dump(), "choice": index[review.choice] if review.choice >= 0 else -1,
+                "shown": index}
+        self._note_review(data)
+        lines = "\n".join(f"For your card {index[j]}, {line}" for j, (_, line) in enumerate(shown))
+        if review.verdict == "revise" and (not self.revised or review.choice < 0):
+            self.router.note("critic", rejected_cards=1)
+            self.revised = True  # one revision per run; after that the run goes ahead with the card it picked
+            self.emit("step", step="propose")
+            return (f"{dropped_text}{seen_as}The reviewer asked for a revision (no run used):\n- "
+                    + "\n- ".join(review.issues or ["no issue given"])
+                    + f"\nReason: {review.ranking_reason}\n{lines}")
+        _, card, change, config, citations = valid[review.choice]
+        epochs_line = shown[review.choice][1]
+        ideas = list(dict.fromkeys(idea for c in card_set.cards for idea in c.outside_menu))
 
         row = self._train(len(self.rows) + 1, card, change, config, citations, ref, best)
         row["expected_epochs"] = expected_epochs(config, self.speed_table)
+        # E1: every card of the set, the index of the card that ran and the review that picked it
+        row.update(card_set=card_set.model_dump(), chosen=data["choice"], review=data, outside_menu=ideas)
         self.rows.append(row)
         append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier runs
         self._note_decision(row)  # after the logbook row; run_track writes it on resume if a crash came between
@@ -536,7 +595,9 @@ class AgentLoopV2:
         if self.lit is not None and len(self.rows) < self.tries:
             self.lit.start_try(len(self.rows) + 1)  # a fresh 4 literature calls before the next run
         self.emit("step", step="propose")
-        out = {"headline": self._headline(row, ref, best), "before_the_run": epochs_line}
+        out = {"headline": self._headline(row, ref, best), "ran_card": data["choice"],
+               "review": {k: data[k] for k in ("verdict", "issues", "ranking_reason")},
+               "before_the_run": epochs_line, **({"cards_dropped_by_code": dropped} if dropped else {})}
         out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors", "epochs",
                                             "curve")})
         out.update(scores=row["val"], runs_left=self.tries - len(self.rows))

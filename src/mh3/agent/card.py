@@ -60,6 +60,39 @@ class AnalysisV1(BaseModel):
     next_question: str = Field(description="the open question the next try should answer")
 
 
+class CardSet(BaseModel):
+    """Two or three cards for one run. Code checks every card, then a reviewer picks one to run."""
+    cards: list[HypothesisCard] = Field(min_length=2, max_length=3,
+                                        description="two or three cards for this run; a reviewer picks one to run")
+    strategy_notes: str = Field(description="how the cards differ in strategy")
+
+
+class CardReview(BaseModel):
+    """The critic's ranking of a card set. Check it with review_problems() before acting on it."""
+    choice: int = Field(ge=-1, description="index of the card to run, or -1 for none")
+    verdict: Literal["go", "revise"]
+    issues: list[str] = Field(default_factory=list, description="method problems only, one sentence each, "
+                                                                "naming the card index")
+    ranking_reason: str = Field(description="why the chosen card ranks above the others")
+
+
+def review_problems(review: CardReview, n_cards: int) -> list[str]:
+    """Consistency of a CardReview with the n_cards the critic was shown. Empty list = usable.
+
+    go needs 0 <= choice < n_cards (a go without a runnable card is never approval). revise may carry
+    -1 (no card is close) or a valid index (the card closest to ready); nothing runs on revise either way.
+    The messages are written for the critic, so the loop can return them from submit_review.
+    """
+    last = n_cards - 1
+    if review.verdict == "go" and not 0 <= review.choice < n_cards:
+        if n_cards < 1:
+            return ["no card was shown, so go is not possible: answer revise with choice -1"]
+        return [f"go needs choice set to the index of one shown card, from 0 to {last}"]
+    if review.verdict == "revise" and not -1 <= review.choice < n_cards:
+        return [f"revise needs choice set to -1 or to the index of one shown card, from 0 to {last}"]
+    return []
+
+
 class Analysis(BaseModel):
     """The analyst's answer in loop v2: errors, not settings (E4)."""
     observations: list[str] = Field(description="what the numbers show, each with the number it rests on")

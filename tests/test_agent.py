@@ -255,11 +255,11 @@ def test_user_role_models_override_b3():
 def test_v2_free_agent_respects_run_budget(tmp_path, summary):
     from mh3.agent.loop_v2 import AgentLoopV2
     runner = fake_runner(0.82)
-    main = [call("show_state", {}, 0), call("run_experiment", card(lr="7"), 1),  # off the menu: rejected, free
-            call("run_experiment", card(), 2), call("inspect_errors", {"run": 1}, 3),
-            call("run_experiment", card(lr="0.0001"), 4), call("run_experiment", card(lr="0.0003"), 5),
+    main = [call("show_state", {}, 0), run_call(card(lr="7"), 1),  # off the menu: rejected, free
+            run_call(card(), 2), call("inspect_errors", {"run": 1}, 3),
+            run_call(card(lr="0.0001"), 4), run_call(card(lr="0.0003"), 5),
             call("finish", {"summary": "budget spent"}, 6)]
-    loop = AgentLoopV2("B2", runner=runner, model_factory=script({"main": [main], "critic": [go(), go()]}), tries=2,
+    loop = AgentLoopV2("B2", runner=runner, model_factory=script({"main": [main], "critic": [pick(), pick()]}), tries=2,
                        results_dir=str(tmp_path / "res"), summary_path=summary, log=lambda *a: None)
     loop.run_track()
     from mh3._deps import read_rows
@@ -319,14 +319,14 @@ def test_resume_keeps_memory_and_runs(tmp_path, summary):
             raise KeyboardInterrupt  # the process dies in the middle of run 2
         return ok(config, track, seed, **kw)
 
-    first = [call("run_experiment", card(), 0), call("run_experiment", card(lr="0.0001"), 1)]
-    loop = make_v2(tmp_path, summary, script({"main": [first], "critic": [go(), go()]}), crash_on_second, tries=2)
+    first = [run_call(card(), 0), run_call(card(lr="0.0001"), 1)]
+    loop = make_v2(tmp_path, summary, script({"main": [first], "critic": [pick(), pick()]}), crash_on_second, tries=2)
     with pytest.raises(KeyboardInterrupt):
         loop.run_track()
     assert len(read_rows("B2", str(tmp_path / "res"))) == 1
 
-    again = [call("run_experiment", card(lr="0.0001"), 0), call("finish", {"summary": "budget spent"}, 1)]
-    make_v2(tmp_path, summary, script({"main": [again], "critic": [go()]}), fake_runner(0.80), tries=2).run_track()
+    again = [run_call(card(lr="0.0001"), 0), call("finish", {"summary": "budget spent"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [again], "critic": [pick()]}), fake_runner(0.80), tries=2).run_track()
     rows = read_rows("B2", str(tmp_path / "res"))
     assert [r["try"] for r in rows] == [1, 2]
     assert rows[1]["config"]["lr"] == pytest.approx(0.0001)
@@ -452,8 +452,8 @@ def test_analyst_answer_stored(tmp_path, summary):
     tracer = Tracer(str(tmp_path / "t.txt"))
     answer = {"observations": ["IoU 0.82 on field a"], "candidate_causes": ["boundary pixels"],
               "open_question": "Why are the thin regions of field a missed?"}
-    main = [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
-    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [go()],
+    main = [run_call(card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [pick()],
                                               "analyst": [[call("submit_analysis", answer)]]}),
                    fake_runner(0.82), tracer=tracer)
     loop.run_track()
@@ -468,9 +468,9 @@ def test_analyst_answer_stored(tmp_path, summary):
 
 def test_analysis_goes_into_next_row(tmp_path, summary):
     answer = {"observations": ["o"], "candidate_causes": ["c"], "open_question": "q?"}
-    main = [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1),
-            call("run_experiment", card(lr="0.0001"), 2), call("finish", {"summary": "s"}, 3)]
-    make_v2(tmp_path, summary, script({"main": [main], "critic": [go(), go()],
+    main = [run_call(card(), 0), call("analyse_run", {"run": 1}, 1),
+            run_call(card(lr="0.0001"), 2), call("finish", {"summary": "s"}, 3)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [pick(), pick()],
                                        "analyst": [[call("submit_analysis", answer)]]}),
             fake_runner(0.82), tries=2).run_track()
     from mh3._deps import read_rows
@@ -485,11 +485,11 @@ def test_failed_subagent_is_recorded(tmp_path, summary):
     from mh3.agent.memory import TrackMemory
     from mh3.agent.trace import Tracer
     tracer = Tracer(str(tmp_path / "t.txt"))
-    main = [call("ask_researcher", {"question": "lr?", "kind": "method"}, 0), call("run_experiment", card(), 1),
+    main = [call("ask_researcher", {"question": "lr?", "kind": "method"}, 0), run_call(card(), 1),
             call("analyse_run", {"run": 1}, 2), call("finish", {"summary": "s"}, 3)]
     blank = [AIMessage(content=" ")]  # no text (the fake stream skips a message with no content at all)
     loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [PHASE, blank],
-                                              "critic": [go()], "analyst": [[AIMessage(content="no tool")]]}),
+                                              "critic": [pick()], "analyst": [[AIMessage(content="no tool")]]}),
                    fake_runner(0.82), lit=ReadingLit(), tracer=tracer)
     loop.run_track()
     assert tool_outputs(tracer, "researcher failed: ") and tool_outputs(tracer, "analyst failed: ")
@@ -518,8 +518,8 @@ def test_due_skill_text_in_run_result(tmp_path, summary):
     from mh3.agent.trace import Tracer
     first = open(f"{SKILLS}/read-error-map.md", encoding="utf-8").readline().strip()
     tracer = Tracer(str(tmp_path / "t.txt"))
-    main = [call("run_experiment", card(), 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
-    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}), fake_runner(0.82), tries=2,
+    main = [run_call(card(), 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [pick()]}), fake_runner(0.82), tries=2,
                    tracer=tracer)
     loop.run_track()
     result = tool_outputs(tracer, '{\n "headline"')[0]
@@ -547,9 +547,9 @@ def test_main_agent_alone_gets_context_editing(tmp_path, summary, monkeypatch):
         def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kw):
             steps.append(((metadata or {}).get("mh3_role"), (metadata or {}).get("mh3_step")))
     inner = script({"main": [[call("ask_researcher", {"question": "lr?", "kind": "method"}, 0),
-                              call("run_experiment", card(), 1), call("analyse_run", {"run": 1}, 2),
+                              run_call(card(), 1), call("analyse_run", {"run": 1}, 2),
                               call("finish", {"summary": "s"}, 3)]],
-                    "researcher": [PHASE, PHASE], "critic": [go()], "analyst": [analysis_v2()]})
+                    "researcher": [PHASE, PHASE], "critic": [pick()], "analyst": [analysis_v2()]})
 
     def factory(name, role, meter):
         m = inner(name, role, meter)
@@ -580,8 +580,8 @@ def test_research_phase_runs_once_and_resumes(tmp_path, summary):
     phase = [call("search_papers", {"query": "segmentation errors", "why": "w"}, 0),
              call("read_paper", {"paper_id": "W1", "question": "q"}, 1),
              call("submit_findings", {"claims": [finding("P1", "Boundaries are hard.")], "open": ["what limits recall?"]}, 2)]
-    main = [call("run_experiment", card(), 0)]  # the agent stops after run 1 of 2: a rerun goes on
-    make_v2(tmp_path, summary, script({"main": [main], "researcher": [phase], "critic": [go()]}), fake_runner(0.82),
+    main = [run_call(card(), 0)]  # the agent stops after run 1 of 2: a rerun goes on
+    make_v2(tmp_path, summary, script({"main": [main], "researcher": [phase], "critic": [pick()]}), fake_runner(0.82),
             tries=2, lit=lit, tracer=tracer).run_track()
     mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
     briefs = mem.entries("brief")
@@ -596,7 +596,7 @@ def test_research_phase_runs_once_and_resumes(tmp_path, summary):
     assert "Boundaries are hard." in main_prompt  # the brief reaches the main agent through the notes
     # rerun on the same results dir: the brief is there, so no second phase
     lit2, tracer2 = ReadingLit(), Tracer(str(tmp_path / "t2.txt"))
-    make_v2(tmp_path, summary, script({"main": [[call("run_experiment", card(lr="0.0001"), 0)]], "critic": [go()]}),
+    make_v2(tmp_path, summary, script({"main": [[run_call(card(lr="0.0001"), 0)]], "critic": [pick()]}),
             fake_runner(0.80), tries=2, lit=lit2, tracer=tracer2).run_track()
     assert phase_runs(tracer2) == [] and lit2.phases == [] and len(mem.entries("brief")) == 1
 
@@ -606,8 +606,8 @@ def test_research_phase_with_literature_down(tmp_path, summary):
     from mh3._deps import read_rows
     from mh3.agent.memory import TrackMemory
     phase = [call("search_papers", {"query": f"q{i}", "why": "w"}, i) for i in range(3)]  # then it stops
-    main = [call("run_experiment", card(), 0), call("finish", {"summary": "s"}, 1)]
-    make_v2(tmp_path, summary, script({"main": [main], "researcher": [phase], "critic": [go()]}), fake_runner(0.82),
+    main = [run_call(card(), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "researcher": [phase], "critic": [pick()]}), fake_runner(0.82),
             lit=ReadingLit(fail=True)).run_track()
     mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
     brief = mem.entries("brief")[0]["data"]
@@ -620,8 +620,8 @@ def test_research_phase_with_literature_down(tmp_path, summary):
 def test_research_phase_model_failure_still_writes_brief(tmp_path, summary):
     from mh3._deps import read_rows
     from mh3.agent.memory import TrackMemory
-    loop = make_v2(tmp_path, summary, script({"main": [[call("run_experiment", card(), 0)]],
-                                              "researcher": [[AIMessage(content=" ")]], "critic": [go()]}),
+    loop = make_v2(tmp_path, summary, script({"main": [[run_call(card(), 0)]],
+                                              "researcher": [[AIMessage(content=" ")]], "critic": [pick()]}),
                    fake_runner(0.82), lit=ReadingLit())
     loop.run_track()
     brief = TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("brief")[0]["data"]
@@ -692,8 +692,8 @@ def test_state_shows_epochs_and_curve(tmp_path, summary, run_dir_known):
     from mh3._deps import read_rows
     from mh3.agent.trace import Tracer
     tracer = Tracer(str(tmp_path / "t.txt"))
-    main = [call("run_experiment", card(), 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
-    make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}),
+    main = [run_call(card(), 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [pick()]}),
             logging_runner(0.82, str(tmp_path / "res"), run_dir_known), tries=2, tracer=tracer).run_track()
     row = read_rows("B2", str(tmp_path / "res"))[0]
     assert row["epochs"] == 148 and set(row["curve"]["loss_at"]) == {"25%", "50%", "75%", "end"}
@@ -703,7 +703,7 @@ def test_state_shows_epochs_and_curve(tmp_path, summary, run_dir_known):
 
 def test_epochs_none_without_log(tmp_path, summary):
     from mh3._deps import read_rows
-    make_v2(tmp_path, summary, script({"main": [[call("run_experiment", card(), 0)]], "critic": [go()]}),
+    make_v2(tmp_path, summary, script({"main": [[run_call(card(), 0)]], "critic": [pick()]}),
             fake_runner(0.82)).run_track()
     row = read_rows("B2", str(tmp_path / "res"))[0]
     assert row["epochs"] is None and row["curve"] is None
@@ -725,8 +725,8 @@ def test_expected_epochs_measured(tmp_path, summary):
     from mh3.agent.trace import Tracer
     speed_table(tmp_path, 148)  # next to the B0 summary, the platform's folder
     tracer = Tracer(str(tmp_path / "t.txt"))
-    main = [call("run_experiment", crop_card(), 0), call("finish", {"summary": "s"}, 1)]
-    make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}), fake_runner(0.82),
+    main = [run_call(crop_card(), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [pick()]}), fake_runner(0.82),
             tracer=tracer).run_track()
     line = "expected epochs in the 8 minutes: 444 (B0: 148)"
     critic = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "critic")
@@ -737,9 +737,9 @@ def test_expected_epochs_not_measured(tmp_path, summary):
     from mh3._deps import read_rows
     from mh3.agent.trace import Tracer
     tracer = Tracer(str(tmp_path / "t.txt"))
-    revise = [call("submit_review", {"verdict": "revise", "issues": ["no control"]})]
-    main = [call("run_experiment", crop_card(), 0), call("run_experiment", crop_card(), 1)]
-    make_v2(tmp_path, summary, script({"main": [main], "critic": [revise, go()]}), fake_runner(0.82),
+    revise = pick(0, "revise", ["card 0: no control"])
+    main = [run_call(crop_card(), 0), run_call(crop_card(), 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [revise, pick()]}), fake_runner(0.82),
             tracer=tracer).run_track()
     line = "expected epochs: not measured on this platform"
     critic = [e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "critic"]
@@ -804,7 +804,7 @@ def recording(per_role, seen):
 
 
 def analyse_main():
-    return [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
+    return [run_call(card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
 
 
 def test_analyst_gets_error_maps(tmp_path):
@@ -815,7 +815,7 @@ def test_analyst_gets_error_maps(tmp_path):
     summary = tmp_path / "b0.json"
     summary.write_text(json.dumps({**B0, "run_ids": ["b0run", "b0run2"]}))
     seen, tracer = [], Tracer(str(tmp_path / "t.txt"))
-    make_v2(tmp_path, str(summary), recording({"main": [analyse_main()], "critic": [go()], "analyst": [analysis_v2()]},
+    make_v2(tmp_path, str(summary), recording({"main": [analyse_main()], "critic": [pick()], "analyst": [analysis_v2()]},
                                               seen), map_runner(0.82, str(res)), tracer=tracer).run_track()
     human = [m for role, msgs in seen if role == "analyst" for m in msgs if m.type == "human"][0]
     blocks = human.content
@@ -839,7 +839,7 @@ def test_analyst_gets_error_maps(tmp_path):
 def test_analyst_text_only_after_a_failed_run(tmp_path, summary):
     """Review Focus 4: a failed run leaves no error maps; the analyst gets text only and is told so."""
     seen = []
-    make_v2(tmp_path, summary, recording({"main": [analyse_main()], "critic": [go()], "analyst": [analysis_v2()]}, seen),
+    make_v2(tmp_path, summary, recording({"main": [analyse_main()], "critic": [pick()], "analyst": [analysis_v2()]}, seen),
             map_runner(0.82, str(tmp_path / "res"), status="failed")).run_track()
     human = [m for role, msgs in seen if role == "analyst" for m in msgs if m.type == "human"][0]
     assert all(b.get("type") == "text" for b in human.content)
@@ -991,7 +991,7 @@ def test_row_has_cost_per_step(tmp_path, summary):
     from mh3._deps import read_rows
     from mh3.agent.models import STEPS
     usage = {"input_tokens": 1000, "output_tokens": 100, "total_tokens": 1100}
-    per_role = {"main": [[call("run_experiment", card(), 0), call("finish", {"summary": "s"}, 1)]], "critic": [go()]}
+    per_role = {"main": [[run_call(card(), 0), call("finish", {"summary": "s"}, 1)]], "critic": [pick()]}
     runs = {r: [[m.model_copy(update={"usage_metadata": usage}) for m in msgs] for msgs in v]
             for r, v in per_role.items()}
 
@@ -1013,8 +1013,8 @@ def test_b3_model_use_only_for_the_main_agent(tmp_path, summary):
     """R9: in B3 only the main agent sees the model use; the critic and analyst prompts are those of B2."""
     from mh3.agent.trace import Tracer
     tracer = Tracer(str(tmp_path / "t.txt"))
-    main = [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
-    make_v2(tmp_path, summary, script({"main": [main], "critic": [go()], "analyst": [analysis_v2()]}),
+    main = [run_call(card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [pick()], "analyst": [analysis_v2()]}),
             fake_runner(0.82), track="B3", tracer=tracer).run_track()
     prompts = {e["role"]: e["text"] for e in tracer.history if e["kind"] == "prompt"}
     assert "Model use per role" in prompts["main"]
@@ -1024,8 +1024,19 @@ def test_b3_model_use_only_for_the_main_agent(tmp_path, summary):
 # ---------------------------------------------------------------------- v3: card rules (Task 9)
 
 
+def cset(*cs, notes="the cards differ in strategy"):
+    """A card set for run_experiment. One card given: sent twice (two cards with the same config)."""
+    return {"cards": list(cs) * (2 if len(cs) == 1 else 1), "strategy_notes": notes}
+
+
 def run_call(c, i=0):
-    return call("run_experiment", c, i)
+    """run_experiment with card c (sent twice), or with a card set when c is one already."""
+    return call("run_experiment", c if "cards" in c else cset(c), i)
+
+
+def pick(choice=0, verdict="go", issues=None, reason="its result answers its question most clearly"):
+    return [call("submit_review", {"choice": choice, "verdict": verdict, "issues": issues or [],
+                                   "ranking_reason": reason})]
 
 
 def one_run(tmp_path, summary, c, tries=1, **kw):
@@ -1033,7 +1044,7 @@ def one_run(tmp_path, summary, c, tries=1, **kw):
     from mh3.agent.trace import Tracer
     tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
     main = [run_call(c, 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
-    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}), runner, tries=tries, tracer=tracer,
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [pick()]}), runner, tries=tries, tracer=tracer,
                    **kw)
     loop.run_track()
     return loop, runner, tracer
@@ -1085,3 +1096,127 @@ def test_keep_rule_numbers_in_critic_prompt(tmp_path, summary):
     loop, runner, tracer = one_run(tmp_path, summary, card())
     critic = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "critic")
     assert "+0.005" in critic and "0.5 pp" in critic
+
+
+# ---------------------------------------------------------------------- v3: two or three cards per try (Task 10)
+
+
+def critic_prompts(tracer):
+    return [e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "critic"]
+
+
+def three_cards():
+    return [card(lr="0.001"), card(lr="0.0001"), crop_card()]
+
+
+def test_critic_picks_second_card(tmp_path, summary):
+    from mh3._deps import read_rows
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    main = [run_call(cset(*three_cards()), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [pick(1)]}), runner, tracer=tracer).run_track()
+    assert len(runner.seen) == 1 and runner.seen[0]["lr"] == pytest.approx(0.0001)
+    row = read_rows("B2", str(tmp_path / "res"))[0]
+    assert row["chosen"] == 1 and row["card"] == HypothesisCard(**three_cards()[1]).model_dump()
+    assert len(row["card_set"]["cards"]) == 3 and row["review"]["choice"] == 1 and row["review"]["verdict"] == "go"
+    assert row["config"]["lr"] == pytest.approx(0.0001)
+    prompt = critic_prompts(tracer)[0]
+    assert "Card 0:" in prompt and "Card 2:" in prompt and "the cards differ in strategy" in prompt
+    assert [e["data"]["choice"] for e in TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("critique")] == [1]
+
+
+def test_invalid_cards_dropped_before_critic(tmp_path, summary):
+    from mh3._deps import read_rows
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    cards = three_cards()
+    cards[0]["expected_iou_gain"] = 0.004
+    main = [run_call(cset(*cards), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [pick(1)]}), runner, tracer=tracer).run_track()
+    prompt = critic_prompts(tracer)[0]
+    assert "Card 0:" in prompt and "Card 1:" in prompt and "Card 2:" not in prompt  # the two cards left, from 0
+    assert '"expected_iou_gain": 0.004' not in prompt
+    row = read_rows("B2", str(tmp_path / "res"))[0]
+    assert row["chosen"] == 2 and runner.seen[0]["crop"] == 256  # the critic's card 1 is the set's card 2
+    assert row["review"]["shown"] == [1, 2] and "keep threshold" in row["rejected_cards"][0][0]
+    out = json.loads(tool_outputs(tracer, '{\n "headline"')[0].split("\n\nSkills for this moment")[0])
+    assert out["ran_card"] == 2 and out["cards_dropped_by_code"][0].startswith("card 0: ")
+
+
+def test_all_cards_invalid_no_run(tmp_path, summary):
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    main = [run_call(cset(card(lr="7"), {**card(), "expected_iou_gain": 0.0}), 0), call("finish", {"summary": "s"}, 1)]
+    loop = make_v2(tmp_path, summary, script({"main": [main]}), runner, tracer=tracer)
+    loop.run_track()
+    out = tool_outputs(tracer, "Rejected")[0]
+    assert out.startswith("Rejected, no run used") and "card 0: " in out and "card 1: " in out
+    assert runner.seen == [] and loop.rows == [] and critic_prompts(tracer) == []
+
+
+def test_single_card_refused_by_schema(tmp_path, summary):
+    runner = fake_runner(0.82)
+    one = call("run_experiment", {"cards": [card()], "strategy_notes": "one"}, 0)
+    main = [one, run_call(card(), 1), call("finish", {"summary": "s"}, 2)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [pick()]}), runner)
+    loop.run_track()
+    assert len(runner.seen) == 1 and len(loop.rows) == 1 and loop.finished == "s"  # the schema error cost no run
+
+
+def test_rejections_never_use_runs(tmp_path, summary, monkeypatch):
+    """Review Focus 3: the main agent sends invalid card sets until MAIN_CALLS: no run used, runs left logged."""
+    import mh3.agent.loop_v2 as v2
+    from mh3._deps import read_rows
+    monkeypatch.setattr(v2, "MAIN_CALLS", 4)
+    runner, logs = fake_runner(0.82), []
+    bad = cset(card(lr="7"), {**card(), "expected_iou_gain": 0.001})
+    main = [run_call(bad, i) for i in range(10)]
+    loop = v2.AgentLoopV2("B2", runner=runner, model_factory=script({"main": [main]}), tries=2,
+                          results_dir=str(tmp_path / "res"), summary_path=summary, log=logs.append)
+    loop.run_track()
+    assert runner.seen == [] and read_rows("B2", str(tmp_path / "res")) == []
+    assert len(loop.rejected) == 4 and any("2 run(s) unused" in m for m in logs)
+
+
+def test_failed_critic_is_not_approval(tmp_path, summary):
+    """Review Focus 2: the critic ends without submit_review: no run, recorded as critic_failed."""
+    from mh3._deps import read_rows
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    main = [run_call(card(), 0), run_call(card(), 1), call("finish", {"summary": "s"}, 2)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [[AIMessage(content="no tool")], pick()]}),
+                   runner, tracer=tracer)
+    loop.run_track()
+    assert tool_outputs(tracer, "The reviewer failed")[0].endswith("No run used. Call run_experiment again.")
+    assert len(runner.seen) == 1  # only after the second, valid review
+    row = read_rows("B2", str(tmp_path / "res"))[0]
+    assert [c["verdict"] for c in row["critique"]] == ["critic_failed", "go"]
+    mem = TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("critique")
+    assert [e["data"]["verdict"] for e in mem] == ["critic_failed", "go"]
+
+
+def test_review_outside_the_shown_cards_is_sent_back(tmp_path, summary):
+    """A go with a choice that was not shown is not recorded; the critic answers again within its call limit."""
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    critic = [call("submit_review", {"choice": 5, "verdict": "go", "issues": [], "ranking_reason": "r"}, 0),
+              call("submit_review", {"choice": 1, "verdict": "go", "issues": [], "ranking_reason": "r"}, 1)]
+    main = [run_call(cset(card(), card(lr="0.0001")), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [critic]}), runner, tracer=tracer).run_track()
+    assert tool_outputs(tracer, "Not recorded")[0].startswith("Not recorded. Fix this and call submit_review again")
+    assert runner.seen[0]["lr"] == pytest.approx(0.0001)
+
+
+def test_one_revise_per_try(tmp_path, summary):
+    from mh3._deps import read_rows
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    two = cset(card(), card(lr="0.0001"))
+    main = [run_call(two, 0), run_call(two, 1), call("finish", {"summary": "s"}, 2)]
+    critic = [pick(-1, "revise", ["card 0: no control"]), pick(1, "revise", ["card 1: stretched"])]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": critic}), runner, tracer=tracer).run_track()
+    assert "card 0: no control" in tool_outputs(tracer, "The reviewer asked for a revision")[0]
+    assert len(runner.seen) == 1 and runner.seen[0]["lr"] == pytest.approx(0.0001)  # the second revise runs its pick
+    assert [c["verdict"] for c in read_rows("B2", str(tmp_path / "res"))[0]["critique"]] == ["revise", "revise"]

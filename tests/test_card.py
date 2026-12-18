@@ -3,6 +3,7 @@
 Pure pydantic and plain functions: no model, no GPU, no network.
 """
 
+import json
 import math
 
 import pytest
@@ -169,3 +170,169 @@ def test_keep_rule_line_has_both_numbers():
     assert "+0.005" in line and "0.5 pp" in line
     assert f"+{KEEP_MIN_IOU_GAIN:g}" in line and f"{KEEP_MAX_FRAC_MAE_WORSE_PP:g} pp" in line
     assert " - " not in line and "\u2013" not in line and "\u2014" not in line
+
+
+# ---------------------------------------------------------------- Task 10: card set and review schemas
+
+from mh3.agent.card import CardReview, CardSet, review_problems  # noqa: E402
+
+
+def cardset_tool(seen):
+    from langchain_core.tools import StructuredTool
+
+    def run_experiment(**kw):
+        seen.append(CardSet(**kw))
+        return "ran"
+    return StructuredTool.from_function(run_experiment, name="run_experiment", args_schema=CardSet,
+                                        description="Run one of two or three cards.")
+
+
+def cards(n):
+    return [card(changes=[{"key": "lr", "value": lr}]) for lr in ["0.001", "0.0001", "0.0003", "0.001"][:n]]
+
+
+@pytest.mark.parametrize("n", [2, 3])
+def test_cardset_takes_two_or_three_cards(n):
+    s = CardSet(cards=cards(n), strategy_notes="different learning rates")
+    assert len(s.cards) == n and all(isinstance(c, HypothesisCard) for c in s.cards)
+
+
+def test_cardset_tool_roundtrip():
+    seen = []
+    out = cardset_tool(seen).invoke({"cards": cards(2), "strategy_notes": "two learning rates"})
+    assert out == "ran" and len(seen) == 1
+    assert [c.changes[0].value for c in seen[0].cards] == ["0.001", "0.0001"]
+    assert seen[0].cards[1].expected_iou_gain == 0.01 and seen[0].strategy_notes == "two learning rates"
+
+
+def test_single_card_refused_by_schema():
+    from pydantic import ValidationError
+    seen = []
+    with pytest.raises(ValidationError) as e:
+        cardset_tool(seen).invoke({"cards": cards(1), "strategy_notes": "x"})
+    assert seen == [] and "cards" in str(e.value) and "at least 2 items" in str(e.value)
+
+
+def test_four_cards_refused_by_schema():
+    from pydantic import ValidationError
+    seen = []
+    with pytest.raises(ValidationError) as e:
+        cardset_tool(seen).invoke({"cards": cards(4), "strategy_notes": "x"})
+    assert seen == [] and "cards" in str(e.value) and "at most 3 items" in str(e.value)
+
+
+def test_cardset_schema_given_to_the_model_is_inlined():
+    """The model gets nested card objects with the list bounds; no $ref left for the provider to resolve."""
+    from langchain_core.utils.function_calling import convert_to_openai_tool
+    spec = convert_to_openai_tool(cardset_tool([]))["function"]["parameters"]
+    text = json.dumps(spec)
+    assert "$ref" not in text and "$defs" not in text
+    cards_spec = spec["properties"]["cards"]
+    assert cards_spec["minItems"] == 2 and cards_spec["maxItems"] == 3
+    item = cards_spec["items"]
+    assert "expected_iou_gain" in item["required"] and "changes" in item["properties"]
+    assert item["properties"]["changes"]["items"]["properties"]["key"]["enum"]
+    assert sorted(spec["required"]) == ["cards", "strategy_notes"]
+
+
+def test_schema_error_goes_back_to_the_agent_as_a_tool_message():
+    """In create_agent (LangChain 1.7, langgraph ToolNode) a schema error is not raised: the model gets it
+    as a ToolMessage with status error and can try again. The tool function never runs."""
+    from langchain.agents import create_agent
+    from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    class Fake(GenericFakeChatModel):
+        def bind_tools(self, tools, **kw):
+            return self
+
+    one = AIMessage(content="", tool_calls=[{"name": "run_experiment", "id": "c0", "type": "tool_call",
+                                             "args": {"cards": cards(1), "strategy_notes": "x"}}])
+    seen = []
+    agent = create_agent(Fake(messages=iter([one, AIMessage(content="stop")])), [cardset_tool(seen)])
+    msgs = agent.invoke({"messages": [{"role": "user", "content": "go"}]})["messages"]
+    tool_msgs = [m for m in msgs if isinstance(m, ToolMessage)]
+    assert seen == [] and len(tool_msgs) == 1 and tool_msgs[0].status == "error"
+    assert "Error invoking tool 'run_experiment'" in tool_msgs[0].content
+    assert "at least 2 items" in tool_msgs[0].content
+
+
+def review(**over):
+    return CardReview(**{"choice": 0, "verdict": "go", "issues": [], "ranking_reason": "clearest test", **over})
+
+
+def test_card_review_fields():
+    r = CardReview(choice=1, verdict="go", ranking_reason="r")
+    assert r.issues == []
+    with pytest.raises(ValueError):
+        CardReview(choice=0, verdict="maybe", ranking_reason="r")
+    with pytest.raises(ValueError):
+        CardReview(choice=-2, verdict="revise", ranking_reason="r")
+    with pytest.raises(ValueError):
+        CardReview(choice=0, verdict="go")  # ranking_reason is required
+
+
+@pytest.mark.parametrize("choice", [0, 1, 2])
+def test_go_with_shown_card_is_usable(choice):
+    assert review_problems(review(choice=choice), 3) == []
+
+
+@pytest.mark.parametrize("choice,n", [(-1, 3), (3, 3), (2, 2), (0, 0)])
+def test_go_without_a_shown_card_is_not_approval(choice, n):
+    assert review_problems(review(choice=choice), n) != []
+
+
+@pytest.mark.parametrize("choice", [-1, 0, 1])
+def test_revise_may_name_no_card_or_a_shown_card(choice):
+    assert review_problems(review(verdict="revise", choice=choice), 2) == []
+
+
+def test_revise_with_unknown_card_is_a_problem():
+    assert review_problems(review(verdict="revise", choice=2), 2) != []
+
+
+def test_critic_skill_is_v3_and_has_no_digits_or_dashes():
+    from pathlib import Path
+    import mh3.agent
+    text = (Path(mh3.agent.__file__).parent / "skills" / "critic.md").read_text(encoding="utf-8")
+    for word in ("two or three", "choice", "verdict", "issues", "ranking_reason", "interact", "keep rule"):
+        assert word in text
+    assert not any(ch.isdigit() for ch in text)  # menu numbers and keep numbers come from the prompt
+    assert " - " not in text and "\u2013" not in text and "\u2014" not in text
+
+
+# ---------------------------------------------------------------- leakage: field descriptions are agent-facing
+
+def _menu_words():
+    """Every menu option string except none, and the float options in their written forms."""
+    from mh3.config import SEARCH_SPACE
+    words = set()
+    for options in SEARCH_SPACE.values():
+        for o in options:
+            if isinstance(o, str) and o != "none":
+                words.add(o)
+            elif isinstance(o, float):
+                words |= {repr(o), f"{o:g}", f"{o:f}".rstrip("0"), f"{o:.0e}"}
+    return words
+
+
+def _descriptions(schema):
+    out = [schema.get("description", "")]
+    for d in [schema, *schema.get("$defs", {}).values()]:
+        out += [d.get("description", "")] + [p.get("description", "") for p in d.get("properties", {}).values()]
+    return [t for t in out if t]
+
+
+def test_float_forms_cover_the_written_learning_rates():
+    assert {"0.001", "1e-03", "0.0003", "3e-04"} <= _menu_words()
+
+
+@pytest.mark.parametrize("model", ["SettingChange", "EvidenceItem", "HypothesisCard", "CardSet", "CardReview"])
+def test_no_menu_option_in_field_descriptions(model):
+    import re
+    import mh3.agent.card as card_mod
+    texts = _descriptions(getattr(card_mod, model).model_json_schema())
+    assert texts
+    for text in texts:
+        for word in _menu_words():
+            assert not re.search(rf"(?<![\w.+-]){re.escape(word)}(?![\w+-]|\.\d)", text), (model, word, text)
