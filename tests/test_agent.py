@@ -47,7 +47,7 @@ def call(name, args, i=0):
 
 def card(lr="0.001", hyp="If lr goes down, IoU goes up, because steps are smaller."):
     return {"changes": [{"key": "lr", "value": lr}], "hypothesis": hyp, "metric": "iou_martensite",
-            "direction": "up", "expected_size": 0.01, "falsified_if": "IoU does not rise",
+            "direction": "up", "expected_size": 0.01, "expected_iou_gain": 0.01, "falsified_if": "IoU does not rise",
             "own_reasoning": "smaller steps"}
 
 
@@ -1019,3 +1019,69 @@ def test_b3_model_use_only_for_the_main_agent(tmp_path, summary):
     prompts = {e["role"]: e["text"] for e in tracer.history if e["kind"] == "prompt"}
     assert "Model use per role" in prompts["main"]
     assert "Model use per role" not in prompts["critic"] and "Model use per role" not in prompts["analyst"]
+
+
+# ---------------------------------------------------------------------- v3: card rules (Task 9)
+
+
+def run_call(c, i=0):
+    return call("run_experiment", c, i)
+
+
+def one_run(tmp_path, summary, c, tries=1, **kw):
+    """The main agent sends card c once, then finishes. Returns (loop, runner, tracer)."""
+    from mh3.agent.trace import Tracer
+    tracer, runner = Tracer(str(tmp_path / "t.txt")), fake_runner(0.82)
+    main = [run_call(c, 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}), runner, tries=tries, tracer=tracer,
+                   **kw)
+    loop.run_track()
+    return loop, runner, tracer
+
+
+def test_card_below_threshold_rejected(tmp_path, summary):
+    loop, runner, tracer = one_run(tmp_path, summary, {**card(), "expected_iou_gain": 0.004})
+    out = tool_outputs(tracer, "Rejected")
+    assert out and out[0].startswith("Rejected, no run used") and "keep threshold" in out[0]
+    assert runner.seen == [] and loop.rows == []
+
+
+def test_multi_change_needs_interactions(tmp_path, summary):
+    two = {**card(), "changes": [{"key": "lr", "value": "0.0001"}, {"key": "crop", "value": "256"}]}
+    loop, runner, tracer = one_run(tmp_path, summary, two)
+    assert "several changes: say how they could interact" in tool_outputs(tracer, "Rejected")[0]
+    assert runner.seen == []
+    loop, runner, tracer = one_run(tmp_path / "ok", summary, {**two, "interactions": "a larger crop gives fewer steps"})
+    assert len(runner.seen) == 1 and tool_outputs(tracer, "Rejected") == []
+
+
+def test_uncited_passage_rejected(tmp_path, summary):
+    c = {**card(), "own_reasoning": "W1/P2 says smaller steps help thin regions."}
+    loop, runner, tracer = one_run(tmp_path, summary, c)
+    assert "passage W1/P2 is used but not cited in evidence" in tool_outputs(tracer, "Rejected")[0]
+    assert runner.seen == []
+
+
+def test_outside_menu_logged(tmp_path, summary):
+    from mh3._deps import read_rows
+    from mh3.agent.memory import TrackMemory
+    idea = "flips and scale without brightness"
+    one_run(tmp_path, summary, {**card(), "outside_menu": [idea]})
+    row = read_rows("B2", str(tmp_path / "res"))[0]
+    assert row["outside_menu"] == [idea]
+    mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
+    assert [e["data"] for e in mem.entries("out_of_menu")] == [{"idea": idea}]
+    assert idea in mem.text()
+
+
+def test_state_shows_prediction_vs_actual(tmp_path, summary):
+    loop, runner, tracer = one_run(tmp_path, summary, card(), tries=2)
+    state = tool_outputs(tracer, "Track B2.")[0]
+    assert '"predicted_iou_gain": 0.01' in state and '"actual_iou_gain": 0.02' in state
+    assert "+0.005" in state and "0.5 pp" in state
+
+
+def test_keep_rule_numbers_in_critic_prompt(tmp_path, summary):
+    loop, runner, tracer = one_run(tmp_path, summary, card())
+    critic = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "critic")
+    assert "+0.005" in critic and "0.5 pp" in critic

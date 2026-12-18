@@ -33,7 +33,8 @@ from langchain.agents.middleware import ClearToolUsesEdit, ContextEditingMiddlew
 from pydantic import BaseModel, Field
 
 from mh3._deps import append_row, read_rows
-from mh3.agent.card import Analysis, Critique, Findings, HypothesisCard, card_config, verdict
+from mh3.agent.card import (Analysis, Critique, Findings, HypothesisCard, card_config, card_rule_problems,
+                            keep_rule_line, verdict)
 from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_device, b0_mean, best_kept,
                             error_pattern, noise_band)
 from mh3.agent.memory import QUOTES_ARE_DATA, TrackMemory
@@ -369,16 +370,20 @@ class AgentLoopV2:
                  "status": r.get("status"), "iou_martensite": (r.get("val") or {}).get("iou_martensite"),
                  "frac_mae_pp": (r.get("val") or {}).get("frac_mae_pp"), "decision": r.get("decision"),
                  "verdict": (r.get("verdict") or {}).get("verdict"), "epochs": r.get("epochs"),
-                 "loss_at": (r.get("curve") or {}).get("loss_at")} for r in self.rows]
+                 "loss_at": (r.get("curve") or {}).get("loss_at"),
+                 "predicted_iou_gain": (r.get("card") or {}).get("expected_iou_gain"),  # C4
+                 "actual_iou_gain": r.get("actual_iou_gain")} for r in self.rows]
         lit = str(self.lit.calls_left()) if self.lit is not None else "none (literature is off in this run)"
         due = due_skills(self.rows, self.tries, self.manifest)
         return "\n".join([
             f"Track {self.track}. Training runs left: {self.tries - len(self.rows)} of {self.tries}.",
             f"Current best configuration (a run changes this): {json.dumps(cfg)}",
             f"Its validation scores ({'best kept run' if best else 'B0 mean over seeds'}): {json.dumps(short)}",
+            keep_rule_line(),  # C5: the numbers from mh3.config; the critic gets this state too
             f"Seed noise band (2 x B0 std): {json.dumps({k: round(v, 4) for k, v in self.noise.items()})}",
             f"Runs so far (epochs: trained in the 8 minutes; loss_at: training loss at 25, 50 and 75 % of the "
-            f"time and at the end): {json.dumps(runs)}",
+            f"time and at the end; predicted_iou_gain: the card's expected change of martensite IoU; "
+            f"actual_iou_gain: the change against the reference of that run): {json.dumps(runs)}",
             f"Literature calls left before the next run: {lit}",
             f"On-demand skills that apply now: {', '.join(due) if due else 'none'}.",
             *([f"Model use per role and model so far: {json.dumps(self.router.stats())}"] if self.track == "B3" and for_main else []),
@@ -430,7 +435,9 @@ class AgentLoopV2:
         tools = [StructuredTool.from_function(
             run_experiment, name="run_experiment", args_schema=HypothesisCard,
             description="Run one experiment: menu changes plus your hypothesis card. Code checks the card (menu, not "
-                        "run before, quotes verbatim from passages the researcher returned), then a reviewer checks "
+                        "run before, quotes verbatim from passages the researcher returned, expected IoU gain at "
+                        "least the keep threshold, interactions when it changes several settings, every passage id "
+                        "cited in evidence), then a reviewer checks "
                         "the method; a rejection costs no run. Uses one training run (8 min). Returns the scores, the "
                         "keep decision, the verdict on your prediction and where the errors sit."),
             StructuredTool.from_function(
@@ -498,6 +505,7 @@ class AgentLoopV2:
             ev = self.lit.check_evidence([e.model_dump() | {"metric": card.metric, "direction": card.direction}
                                           for e in card.evidence])
             problems, citations = problems + ev.problems, ev.citations
+        problems += card_rule_problems(card)  # E2, E3, E5: threshold, interactions, every passage cited
         if problems:
             return self._reject(problems)
         self.emit("check", tool="submit_card", ok=True, problems=[])
@@ -519,6 +527,8 @@ class AgentLoopV2:
         self.rows.append(row)
         append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier runs
         self._note_decision(row)  # after the logbook row; run_track writes it on resume if a crash came between
+        for idea in row["outside_menu"]:  # E6
+            self.memory.add("out_of_menu", row["try"], {"idea": idea})
         self.log(f"[{self.track}] run {row['try']}: {row['status']} {row['decision']} ({row['decision_reason']}); "
                  f"LLM ${row['llm']['cost_usd']:.3f}")
         self.emit("try_end", attempt=row["try"], status=row["status"], decision=row["decision"], llm=row["llm"],
@@ -655,12 +665,14 @@ class AgentLoopV2:
                "epochs": curve["epochs"] if curve else None, "curve": curve,
                "run_dir": self._run_dir(res) if res.run_id else None,
                "card": card.model_dump(), "hypothesis": card.hypothesis, "sources": sources, "citations": citations,
+               "outside_menu": list(card.outside_menu), "actual_iou_gain": None,
                "critique": self.critiques, "rejected_cards": self.rejected,
                "analyses": self.analyses}  # the analyst's answers on earlier runs, made while this run was planned
         if res.status != "ok":
             row.update(decision="failed", decision_reason=(res.error or "")[-600:], verdict=None)
         else:
             keep, reason = keep_change(val, ref)
+            row["actual_iou_gain"] = round(val["iou_martensite"] - ref["iou_martensite"], 4)  # C4
             row.update(decision="keep" if keep else "revert",
                        decision_reason=reason + (f" (vs kept run {best['try']})" if best else " (vs B0 mean over seeds)"),
                        verdict=verdict(card.model_dump(), ref, val, self.noise),

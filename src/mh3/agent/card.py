@@ -4,11 +4,13 @@ The model predicts; code judges. A prediction inside B0's seed noise is "inconcl
 never "confirmed" (noise = 2 x B0 std, the same rule the report uses).
 """
 
+import math
+import re
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from mh3.config import SEARCH_SPACE, parse_setting
+from mh3.config import KEEP_MAX_FRAC_MAE_WORSE_PP, KEEP_MIN_IOU_GAIN, SEARCH_SPACE, parse_setting
 
 Metric = Literal["iou_martensite", "iou_ferrite", "miou", "precision_martensite", "recall_martensite",
                  "frac_mae_pp", "boundary_err_rate", "interior_err_rate", "small_regions_missed",
@@ -17,13 +19,13 @@ Metric = Literal["iou_martensite", "iou_ferrite", "miou", "precision_martensite"
 
 class SettingChange(BaseModel):
     key: Literal[tuple(SEARCH_SPACE)]  # type: ignore[valid-type]
-    value: str | int | float = Field(description="one option from the menu, as in the menu, e.g. 0.001 or flips")
+    value: str | int | float = Field(description="one option from the menu, written as in the menu")
 
 
 class EvidenceItem(BaseModel):
     passage: str = Field(description="passage id exactly as read_paper returned it, e.g. W123/P12")
     quote: str = Field(description="words copied verbatim from that passage")
-    supports: str = Field(description="the menu setting this quote supports, e.g. lr")
+    supports: str = Field(description="the menu setting this quote supports, by its name in the menu")
     expect: str = Field(description="what this passage makes you expect for this try")
 
 
@@ -33,10 +35,17 @@ class HypothesisCard(BaseModel):
     hypothesis: str = Field(description="If [change], then [effect on the metric], because [mechanism].")
     metric: Metric = Field(description="the one score this try is meant to move")
     direction: Literal["up", "down"]
-    expected_size: float = Field(description="expected absolute change of that score, e.g. 0.01 for IoU, 0.5 for pp")
+    expected_size: float = Field(description="expected absolute change of that score, in the score's own unit "
+                                              "(IoU as a fraction, fraction error in pp)")
+    # allow_inf_nan=False: "nan" or "inf" is refused by the schema, so the threshold rule only sees real numbers
+    expected_iou_gain: float = Field(allow_inf_nan=False, description="expected change of martensite IoU against the "
+                                                                      "current reference, as you believe it")
     falsified_if: str = Field(description="the result that would show the hypothesis is wrong")
     evidence: list[EvidenceItem] = Field(default_factory=list, description="empty if the idea is own reasoning")
     own_reasoning: Optional[str] = Field(default=None, description="the reasoning, when no passage supports it")
+    interactions: Optional[str] = Field(default=None, description="required when the card changes more than one "
+                                                                  "setting: how the changes could interact")
+    outside_menu: list[str] = Field(default_factory=list, description="ideas you would try that the menu does not offer")
 
 
 class Critique(BaseModel):
@@ -68,6 +77,47 @@ class Findings(BaseModel):
     """What the researcher hands back. Code checks every quote against its passage."""
     claims: list[Finding] = Field(default_factory=list, description="claims, each resting on one quote")
     open: list[str] = Field(default_factory=list, description="questions the papers you read do not answer")
+
+
+PASSAGE_ID = re.compile(r"\bW\d+/P\d+\b")
+
+
+def keep_rule_line() -> str:
+    """The keep rule as numbers from mh3.config, worded as keep_change() applies it (C5).
+
+    keep_change rejects when gain < KEEP_MIN_IOU_GAIN or worse > KEEP_MAX_FRAC_MAE_WORSE_PP, so the
+    gain counts from exactly the threshold ("at least") and the fraction error up to exactly the limit
+    ("at most"). The loop passes the current reference: the best kept run, or the B0 mean before any keep.
+    """
+    return (f"Keep rule: a run is kept only when its martensite IoU is at least +{KEEP_MIN_IOU_GAIN:g} above the "
+            f"reference and its martensite fraction error (frac_mae_pp) is at most {KEEP_MAX_FRAC_MAE_WORSE_PP:g} pp "
+            f"worse than the reference. The reference is the best kept run, or the B0 mean over seeds while no run "
+            f"is kept.")
+
+
+def card_rule_problems(card: HypothesisCard) -> list[str]:
+    """Task 9 code checks on one card (E2, E3, E5). Pure: no menu, logbook or literature lookups.
+
+    - expected_iou_gain below KEEP_MIN_IOU_GAIN, NaN or infinite: the card cannot be kept. Exactly the
+      threshold passes, the same comparison keep_change() makes on the real gain.
+    - more than one entry in changes (counted as listed, so the same key twice also counts) and
+      interactions missing or blank.
+    - every distinct passage id (W<n>/P<n>) in hypothesis, then own_reasoning, that no evidence item
+      cites. Ids are compared exactly after stripping spaces from evidence[i].passage, case sensitive.
+    """
+    problems = []
+    gain = card.expected_iou_gain
+    if not math.isfinite(gain) or gain < KEEP_MIN_IOU_GAIN:
+        problems.append(f"this card expects less than the keep threshold (+{KEEP_MIN_IOU_GAIN:g} IoU): "
+                        f"it cannot be kept")
+    if len(card.changes) > 1 and not (card.interactions or "").strip():
+        problems.append("several changes: say how they could interact")
+    cited = {e.passage.strip() for e in card.evidence}
+    used = PASSAGE_ID.findall(f"{card.hypothesis or ''}\n{card.own_reasoning or ''}")
+    for pid in dict.fromkeys(used):  # distinct, in order of appearance
+        if pid not in cited:
+            problems.append(f"passage {pid} is used but not cited in evidence")
+    return problems
 
 
 def card_config(card: HypothesisCard, base: dict) -> tuple[dict, dict]:
