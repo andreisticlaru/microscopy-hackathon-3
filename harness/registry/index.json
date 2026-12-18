@@ -19,6 +19,16 @@
    "title": "v1.2.0 plus two logging fixes; the official hub run",
    "pinning": "Hub checkout verified with git log on the hub before the run (3923a17).",
    "dir": "versions/v1.2.1"
+  },
+  "v3.0.0": {
+   "commit": "working tree on a242476 (not committed)",
+   "branch": "feat/t5-t7-harness-v1-3",
+   "loop": "v2",
+   "base": "v1.2.1",
+   "status": "registered, runs pending (comparison run on the hub V100)",
+   "title": "Loop v2: one main agent session per track, researcher, analyst and critic as sub-agents, track memory, research phase, 2-3 cards per try, T7 skills",
+   "pinning": "No run yet. The comparison run against v1.2.1 on the hub V100 (seed 0, 4 tries, 8 min) is next.",
+   "dir": "versions/v3.0.0"
   }
  },
  "agents": [
@@ -58,6 +68,20 @@
    "runs": [
     "hub-B3"
    ]
+  },
+  {
+   "id": "B2@v3.0.0",
+   "track": "B2",
+   "version": "v3.0.0",
+   "models": "one model for every role",
+   "runs": []
+  },
+  {
+   "id": "B3@v3.0.0",
+   "track": "B3",
+   "version": "v3.0.0",
+   "models": "a model per role",
+   "runs": []
   }
  ],
  "runs": [

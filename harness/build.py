@@ -3,16 +3,22 @@
 One data layer, two readers: harness/index.html (the dashboard) and any analysis agent read the same files.
 Sources: git (the code each run used), the hub results folder, the Colab results on the review-notes branch.
 
-    python harness/build.py [--hub ../hub-results-17-dec]
+    python harness/build.py [--hub ../hub-results-17-dec]     # everything, from scratch
+    python harness/build.py --register v3.0.0                 # one version in place; no hub folder needed
 """
 
 import argparse
 import ast
+import dataclasses
+import inspect
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -36,7 +42,17 @@ VERSIONS = {
         "title": "v1.2.0 plus two logging fixes; the official hub run",
         "pinning": "Hub checkout verified with git log on the hub before the run (3923a17).",
     },
+    # Registered before its first run, so its configuration is on record for the comparison run.
+    # commit None: built from the working tree. Set the commit the hub checks out, then rerun --register.
+    "v3.0.0": {
+        "commit": None, "branch": "feat/t5-t7-harness-v1-3", "loop": "v2", "base": "v1.2.1",
+        "status": "registered, runs pending (comparison run on the hub V100)",
+        "title": "Loop v2: one main agent session per track, researcher, analyst and critic as sub-agents, "
+                 "track memory, research phase, 2-3 cards per try, T7 skills",
+        "pinning": "No run yet. The comparison run against v1.2.1 on the hub V100 (seed 0, 4 tries, 8 min) is next.",
+    },
 }
+PENDING = {k for k, v in VERSIONS.items() if v.get("status", "").startswith("registered")}
 CHANGES = {  # v1.2.1 vs v1.2.0, by category; read from `git diff 27d829f 3923a17 -- src/mh3`
     "v1.2.1": [
         {"category": "logging", "commit": "f942426", "file": "src/mh3/agent/loop.py",
@@ -48,6 +64,9 @@ CHANGES = {  # v1.2.1 vs v1.2.0, by category; read from `git diff 27d829f 3923a1
          "changes_behaviour": False},
     ],
 }
+# v3.0.0 vs v1.2.1: one entry per decision letter of docs/superpowers/plans/2026-12-18-harness-v3.md
+with open(os.path.join(HERE, "changes-v3.0.0.json"), encoding="utf-8") as _fh:
+    CHANGES["v3.0.0"] = json.load(_fh)
 # Agent = (harness version, model per role). B2 and B3 are the two model tuples.
 TRACKS = {"B2": "one model for every role", "B3": "a model per role"}
 
@@ -130,19 +149,21 @@ def tool_specs(ref):
                     "description": spec["description"],
                     "schema": {p: {"type": t, "description": d, "required": p in spec["required"]}
                                for p, (t, d) in spec["params"].items()}})
-    out += [
-        {"name": "train (not a tool)", "category": "not a tool", "role": "code",
-         "description": "runner.run_experiment: 480 s of training on the GPU, then prediction on val. Started by code "
-                        "after the critic says go; the agent cannot call or change it."},
-        {"name": "keep rule (not a tool)", "category": "not a tool", "role": "code",
-         "description": "config.keep_change: keep only if val martensite IoU rises >= KEEP_MIN_IOU_GAIN and fraction MAE "
-                        "gets worse by <= KEEP_MAX_FRAC_MAE_WORSE_PP. The reference is B0's mean over seeds."},
-        {"name": "verdict (not a tool)", "category": "not a tool", "role": "code",
-         "description": "card.verdict: confirmed / refuted / inconclusive for the card's own prediction; inside 2 x B0 std is inconclusive."},
-        {"name": "test set (no access)", "category": "not a tool", "role": "nobody",
-         "description": "There is no tool that reads the 7 test images. scripts/final_test.py runs once, by a human, after the team's yes."},
-    ]
-    return out
+    return out + NOT_TOOLS
+
+
+NOT_TOOLS = [  # what code does that no LLM role can call; the same in every version so far
+    {"name": "train (not a tool)", "category": "not a tool", "role": "code",
+     "description": "runner.run_experiment: 480 s of training on the GPU, then prediction on val. Started by code "
+                    "after the critic says go; the agent cannot call or change it."},
+    {"name": "keep rule (not a tool)", "category": "not a tool", "role": "code",
+     "description": "config.keep_change: keep only if val martensite IoU rises >= KEEP_MIN_IOU_GAIN and fraction MAE "
+                    "gets worse by <= KEEP_MAX_FRAC_MAE_WORSE_PP. The reference is B0's mean over seeds."},
+    {"name": "verdict (not a tool)", "category": "not a tool", "role": "code",
+     "description": "card.verdict: confirmed / refuted / inconclusive for the card's own prediction; inside 2 x B0 std is inconclusive."},
+    {"name": "test set (no access)", "category": "not a tool", "role": "nobody",
+     "description": "There is no tool that reads the 7 test images. scripts/final_test.py runs once, by a human, after the team's yes."},
+]
 
 
 def build_version(vid, v):
@@ -221,6 +242,236 @@ def build_version(vid, v):
     }
     dump(f"{d}/config.json", cfg)
     return cfg, system, skills, briefing
+
+
+# loop v2 (v3.0.0 on): the files of build_version plus the v2 loop and the modules the v3 plan adds
+V2_FILES = {
+    "src/mh3/agent/loop_v2.py", "src/mh3/agent/loop.py", "src/mh3/agent/models.py", "src/mh3/agent/card.py",
+    "src/mh3/agent/memory.py", "src/mh3/agent/skills_wiring.py", "src/mh3/agent/training_facts.py",
+    "src/mh3/agent/field_facts.py", "src/mh3/agent/trace.py", "src/mh3/config.py", "docs/briefing/briefing.md",
+    "src/mh3/literature/session.py", "src/mh3/literature/settings.py", "src/mh3/literature/adapters.py",
+    "src/mh3/literature/passages.py", "src/mh3/literature/net.py", "src/mh3/runner.py", "src/mh3/train.py",
+    "scripts/run_agent.py",
+}
+
+
+def disk(path):
+    with open(os.path.join(REPO, path), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def disk_ls(path):
+    root = os.path.join(REPO, path)
+    return sorted(os.path.relpath(os.path.join(p, f), REPO).replace("\\", "/")
+                  for p, ds, fs in os.walk(root) for f in fs if "__pycache__" not in p)
+
+
+def describe(obj):
+    """A middleware or edit object as plain data (no memory addresses), for config.json."""
+    if dataclasses.is_dataclass(obj) and not isinstance(obj, type):
+        return {"type": type(obj).__name__, **{f.name: describe(getattr(obj, f.name)) for f in dataclasses.fields(obj)}}
+    if isinstance(obj, (list, tuple, set)):
+        return [describe(x) for x in obj]
+    if isinstance(obj, dict):
+        return {str(k): describe(x) for k, x in obj.items()}
+    if obj is None or isinstance(obj, (str, int, float, bool)):
+        return obj
+    return {"type": type(obj).__name__, **({"edits": describe(obj.edits)} if hasattr(obj, "edits") else {})}
+
+
+def agent_calls(src):
+    """Every self._agent(role, tools, user_text, calls) call in the loop source: role -> user message expressions."""
+    out = {}
+    for node in ast.walk(ast.parse(src)):
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "_agent":
+            args = dict(zip(("role", "tools", "user_text", "calls"), node.args))
+            args.update({k.arg: k.value for k in node.keywords if k.arg})
+            role = args["role"].value if isinstance(args.get("role"), ast.Constant) else ast.unparse(args.get("role"))
+            if "user_text" in args:
+                out.setdefault(role, []).append(ast.unparse(args["user_text"]))
+    return out
+
+
+def build_version_v2(vid, v):
+    """A loop v2 version. Everything is read from the code at build time: from the working tree when the version
+    has no commit yet, else from a working tree that must equal that commit. The modules are imported (with
+    getattr), so the record is right before and after each task of the v3 plan lands."""
+    ref = v["commit"]
+    paths = ["src/mh3", "docs/briefing", "scripts/run_agent.py"]
+    if ref and subprocess.run(["git", "-C", REPO, "diff", "--quiet", ref, "--", *paths]).returncode:
+        sys.exit(f"{vid}: the working tree differs from {ref} in {paths}: check out {ref} first")
+    sys.dont_write_bytecode = True  # no __pycache__ in the repo
+    sys.path.insert(0, os.path.join(REPO, "src"))
+    import importlib.util
+    lv = importlib.import_module("mh3.agent.loop_v2")
+    md = importlib.import_module("mh3.agent.models")
+    cf = importlib.import_module("mh3.config")
+    cd = importlib.import_module("mh3.agent.card")
+    lit_mod = importlib.import_module("mh3.literature")
+    d = f"versions/{vid}"
+    skills_dir = "src/mh3/agent/skills"
+    for f in sorted(V2_FILES | set(disk_ls(skills_dir))):
+        if os.path.exists(os.path.join(REPO, f)):
+            write(f"{d}/source/{f}", disk(f))
+    manifest_path = os.path.join(REPO, skills_dir, "manifest.json")
+    manifest = json.loads(disk(f"{skills_dir}/manifest.json")) if os.path.exists(manifest_path) else None
+    roles = ["main", "researcher", "critic", "analyst"]
+    by_role = (manifest or {}).get("always") or getattr(lv, "SKILLS_BY_ROLE", {})
+    by_role = {r: list(by_role.get(r, [])) for r in roles}
+    b3_only = list((manifest or {}).get("b3_only", []))
+    on_demand = dict((manifest or {}).get("on_demand", {}))
+    skills = {os.path.basename(f)[:-3]: disk(f) for f in disk_ls(skills_dir)
+              if f.endswith(".md") and not f.endswith("README.md")}
+    briefing = disk("docs/briefing/briefing.md")
+    # as loop_v2._agent sends it: briefing, then the role's skills, joined by a blank line
+    system = {r: "\n\n".join([briefing, *[skills[s] for s in by_role[r] if s in skills]]) for r in roles}
+    if b3_only:
+        system["main_B3"] = "\n\n".join([system["main"], *[skills[s] for s in b3_only if s in skills]])
+    for r, text in system.items():
+        write(f"{d}/prompts/system_{r}.txt", text)
+    check = None
+    try:
+        sw = importlib.import_module("mh3.agent.skills_wiring")
+        check = sw.check_skills(manifest, os.path.join(REPO, skills_dir)) if manifest else None
+    except ImportError:
+        pass
+
+    # the main agent's tools, per track, from the loop itself (B3 may have more, e.g. choose_model)
+    main_tools, tool_errors = {}, {}
+    from mh3.agent.loop import B0_SUMMARY
+    with tempfile.TemporaryDirectory() as tmp:
+        for track in ("B2", "B3"):
+            try:
+                lit = lit_mod.LiteratureSession(track, lit_mod.Settings(results_dir=tmp, cache_dir=tmp))
+                kw = {"lit": lit, "runner": lambda *a, **k: None, "results_dir": tmp, "summary_path": B0_SUMMARY,
+                      "log": lambda *a, **k: None}
+                ok = inspect.signature(lv.AgentLoopV2).parameters
+                loop = lv.AgentLoopV2(track, **{k: x for k, x in kw.items() if k in ok})
+                loop.rows = []
+                main_tools[track] = loop._tools()
+            except Exception as e:  # recorded and printed: the record says what could not be read
+                tool_errors[track] = f"{type(e).__name__}: {e}"
+                print(f"warning: {vid} {track}: main tools not read: {tool_errors[track]}")
+                main_tools[track] = []
+        memory = None
+        if importlib.util.find_spec("mh3.agent.memory"):
+            mem = importlib.import_module("mh3.agent.memory").TrackMemory
+            m = mem.for_track(tmp, "B2") if hasattr(mem, "for_track") else None
+            memory = {"class": "TrackMemory (source/src/mh3/agent/memory.py)",
+                      "file": os.path.relpath(str(getattr(m, "path", "")), tmp).replace("\\", "/").replace("B2", "<track>")
+                      if m is not None and getattr(m, "path", None) else None}
+
+    main_calls = getattr(lv, "MAIN_CALLS", None)
+    sub_calls = getattr(lv, "SUB_CALLS", {})
+    names = {t.name for t in main_tools["B2"]}
+    tools = [{"name": t.name, "category": "main agent tool", "role": "main",
+              "track": "B2 and B3" if t.name in names else "B3 only",
+              "limit": f"{main_calls} model calls of the main agent per track, shared",
+              "description": t.description, "schema": t.args}
+             for t in main_tools["B2"] + [t for t in main_tools["B3"] if t.name not in names]]
+    loop_src = disk("src/mh3/agent/loop_v2.py")
+    calls = agent_calls(loop_src)
+    for name, spec in lit_mod.TOOLS.items() if "researcher" in calls else ():  # else the main agent has them
+        tools.append({"name": name, "category": "literature", "role": "researcher",
+                      "limit": f"{lit_mod.Settings().calls_per_try} literature calls per try, "
+                               f"{getattr(lv, 'RESEARCH_PHASE_CALLS', 0)} in the research phase",
+                      "description": spec["description"],
+                      "schema": {p: {"type": t, "description": dd, "required": p in spec["required"]}
+                                 for p, (t, dd) in spec["params"].items()}})
+    owner = {"submit_review": "critic", "submit_analysis": "analyst"}
+    for name, schema in re.findall(r'name="(submit_\w+)",\s*args_schema=(\w+)', loop_src):
+        model = getattr(cd, schema, None)
+        tools.append({"name": name, "category": "structured output", "role": owner.get(name, "sub-agent"),
+                      "limit": sub_calls.get(owner.get(name)), "description": f"returns a {schema} (card.py)",
+                      "schema": model.model_json_schema() if model is not None else schema})
+    tools += NOT_TOOLS
+    user_prompts = {r: "\n---\n".join(calls.get(r, [])) or "not called in this version" for r in roles}
+    m = lambda r, tr: [t["name"] for t in tools if t["role"] == r and t.get("track", "B2 and B3") in ("B2 and B3", tr)]
+    cfg = {
+        "id": vid, **v,
+        "commit": ref or f"working tree on {git('rev-parse', '--short', 'HEAD').strip()} (not committed)",
+        "date": git("show", "-s", "--format=%ad", "--date=iso", ref).strip() if ref else time.strftime("%Y-%m-%d %H:%M:%S %z"),
+        "author": git("show", "-s", "--format=%an", ref).strip() if ref else "not committed yet",
+        "components": {
+            "orchestration": {
+                "loop": "v2 (one main agent session per track, run with --loop v2)",
+                "steps": [*(["research phase (researcher, before try 1, once per track)"]
+                            if hasattr(lv.AgentLoopV2, "research_phase") else []),
+                          "main agent session: picks its own order with its tools: " + ", ".join(m("main", "B3"))],
+                "revise": "a critic revise costs no run, once per try (loop_v2._run)",
+                "tries": getattr(lv, "TRIES", None), "proposal_attempts": "no fixed rounds: one main agent session",
+                "model_call_limits": {"main": main_calls, **sub_calls},
+                "researcher_calls_per_round": "the main agent's call budget",
+                "literature_calls_per_try": lit_mod.Settings().calls_per_try,
+                "research_phase_calls": getattr(lv, "RESEARCH_PHASE_CALLS", None),
+                "main_middleware": describe(getattr(lv, "MAIN_MIDDLEWARE", None)),
+                "memory": memory,
+            },
+            "models": {"B2": {r: md.B2_MODEL for r in roles},
+                       "B3": {r: md.B3_DEFAULTS[r][0] for r in roles},
+                       "B3_why": {r: md.B3_DEFAULTS[r][1] for r in roles},
+                       "B3_choice": "the main agent may change a sub-agent's model (choose_model)"
+                                    if "choose_model" in m("main", "B3") else "fixed defaults, escalation after a failure",
+                       "effort": md.EFFORT, "escalation_ladder": md.LADDER, "prices_usd_per_mtok": md.PRICES},
+            "roles": {r: {"skills": by_role[r] + (b3_only if r == "main" else []),
+                          "tools": m(r, "B3"), "sees": user_prompts[r]} for r in roles},
+            "skills": {k: {"chars": len(t), "loaded_by": [r for r in roles if k in by_role[r]],
+                           "on_demand": on_demand.get(k), "b3_only": k in b3_only} for k, t in skills.items()},
+            "skill_manifest": manifest,
+            "skill_check_problems": check,
+            "tools": tools,
+            "tool_read_errors": tool_errors or None,
+            "system_prompt": {"how": "briefing.md, then the role's skills from the manifest, joined by a blank line "
+                                     "(loop_v2._agent); main_B3 adds the B3-only skills",
+                              "chars": {r: len(t) for r, t in system.items()}},
+            "user_prompts": user_prompts,
+            "card_schema": "HypothesisCard, CardSet, CardReview, Critique, Analysis in source/src/mh3/agent/card.py",
+            "card_schemas": {n: getattr(cd, n).model_json_schema() for n in
+                             ("HypothesisCard", "CardSet", "CardReview", "Critique", "Analysis") if hasattr(cd, n)},
+            "judge": {"keep_min_iou_gain": cf.KEEP_MIN_IOU_GAIN, "keep_max_frac_mae_worse_pp": cf.KEEP_MAX_FRAC_MAE_WORSE_PP,
+                      "reference": "B0 mean over its seeds (of the run's own platform) for try 1, then the best kept try",
+                      "noise_band": "2 x B0 std per score; a prediction inside it is inconclusive"},
+            "search_space": cf.SEARCH_SPACE, "b0_config": cf.B0_CONFIG, "fixed": cf.FIXED,
+        },
+    }
+    dump(f"{d}/config.json", cfg)
+    base = v.get("base")
+    if base:
+        dump(f"{d}/changes-from-{base}.json", CHANGES.get(vid, []))
+        write(f"{d}/diff-from-{base}.patch", git("diff", VERSIONS[base]["commit"], *([ref] if ref else []), "--", *paths))
+    return cfg, system, skills, briefing
+
+
+def register(vid):
+    """Add or refresh one version in place: versions/<vid>/, its agents in index.json and bundle.js, README.md.
+    Runs, other versions and the skill graph are left as they are, so no hub folder or Colab branch is needed."""
+    v = VERSIONS[vid]
+    vdir = os.path.join(OUT, "versions", vid)
+    if os.path.exists(vdir):
+        shutil.rmtree(vdir)  # only this version's folder: a rerun leaves no stale file
+    cfg, system, skills, briefing = (build_version_v2 if v.get("loop") == "v2" else build_version)(vid, v)
+    if cfg["components"].get("tool_read_errors"):
+        sys.exit(f"{vid}: the main agent's tools could not be read; index.json and bundle.js are unchanged")
+    agents =[{"id": f"{tr}@{vid}", "track": tr, "version": vid, "models": TRACKS[tr],
+               "runs": [r["id"] for r in RUNS if r["version"] == vid and r["track"] == tr]} for tr in ("B2", "B3")]
+    with open(os.path.join(OUT, "index.json"), encoding="utf-8") as fh:
+        index = json.load(fh)
+    index["versions"][vid] = {**v, "commit": cfg["commit"], "dir": f"versions/{vid}"}
+    index["agents"] = [a for a in index["agents"] if a["version"] != vid] + agents
+    dump("index.json", index)
+    with open(os.path.join(OUT, "bundle.js"), encoding="utf-8") as fh:
+        head, _, body = fh.read().partition("window.REG=")
+    bundle = json.loads(body.rstrip().removesuffix(";"))
+    bundle["versions"][vid] = {"config": cfg, "system_prompts": system, "skills": skills, "briefing": briefing}
+    bundle["agents"] = [a for a in bundle["agents"] if a["version"] != vid] + agents
+    if vid in CHANGES:
+        bundle["changes"][vid] = CHANGES[vid]
+    with open(os.path.join(OUT, "bundle.js"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(head + "window.REG=")
+        json.dump(bundle, fh, ensure_ascii=False, separators=(",", ":"))
+        fh.write(";\n")
+    shutil.copyfile(os.path.join(HERE, "REGISTRY_README.md"), os.path.join(OUT, "README.md"))
+    print(f"registered {vid} in {OUT}")
 
 
 def merge_trace(path):
@@ -363,15 +614,21 @@ def skill_graph(versions_skills):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--hub", default=os.path.join(os.path.dirname(REPO), "hub-results-17-dec"))
-    hub = os.path.abspath(ap.parse_args().hub)
+    ap.add_argument("--register", metavar="VERSION", choices=list(VERSIONS),
+                    help="add or refresh only this version, in place (e.g. v3.0.0); needs no hub folder")
+    args = ap.parse_args()
+    if args.register:
+        return register(args.register)
+    hub = os.path.abspath(args.hub)
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
     bundle = {"versions": {}, "agents": [], "runs": {}, "changes": CHANGES}
     vs = {}
     for vid, v in VERSIONS.items():
-        cfg, system, skills, briefing = build_version(vid, v)
+        cfg, system, skills, briefing = (build_version_v2 if v.get("loop") == "v2" else build_version)(vid, v)
         bundle["versions"][vid] = {"config": cfg, "system_prompts": system, "skills": skills, "briefing": briefing}
-        vs[vid] = (skills, {r: x["skills"] for r, x in cfg["components"]["roles"].items()})
+        if vid not in PENDING:  # the skill graph shows skills that ran
+            vs[vid] = (skills, {r: x["skills"] for r, x in cfg["components"]["roles"].items()})
     bundle["patch"] = git("diff", VERSIONS["v1.2.0"]["commit"], VERSIONS["v1.2.1"]["commit"], "--", "src/mh3", "docs/briefing")
     write("versions/v1.2.1/diff-from-v1.2.0.patch", bundle["patch"])
     dump("versions/v1.2.1/changes-from-v1.2.0.json", CHANGES["v1.2.1"])
@@ -408,7 +665,8 @@ def main():
     bundle["skill_graph"] = sg
     index = {"built_from": {"repo_head": git("rev-parse", "--short", "HEAD").strip(), "hub_folder": hub,
                             "colab_branch": COLAB_BRANCH, "library_branch": LIBRARY_BRANCH},
-             "versions": {k: {**v, "dir": f"versions/{k}"} for k, v in VERSIONS.items()},
+             "versions": {k: {**v, "commit": bundle["versions"][k]["config"]["commit"], "dir": f"versions/{k}"}
+                          for k, v in VERSIONS.items()},
              "agents": bundle["agents"],
              "runs": [{k: bundle["runs"][r["id"]]["meta"][k] for k in ("id", "platform", "gpu", "track", "version",
                                                                          "commit", "has_trace", "cost_usd")}
