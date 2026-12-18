@@ -20,7 +20,9 @@ Checklist of actions: [TODO.md](../TODO.md). Form values: section 8.
 | Extra seeds for the best configuration | **OPEN team decision** |
 | Which single LLM B2 uses, which models B3 may pick | **OPEN** in CLAUDE.md. The code defaults are B2 `claude-opus-5-5`, B3 models in `src/mh3/agent/models.py`. Confirm. |
 | Team told about the 12-call research phase | **OPEN** (CLAUDE.md lists it as agreed by Andrei; the team must be told before the comparison) |
-| Summary, video, form | not done (`docs/handin-summary.md` and `docs/video-script.md` are drafts with `___`) |
+| Summary, video, form | not done. Two summary drafts: `docs/summary/summary-draft.md` (fuller, merged from `docs/t14-summary-draft`, numbers from the 17 Dec L4 runs) and `docs/handin-summary.md` (A100 plan). Video script `docs/video-script.md`. |
+| B0 robustness (noise, contrast, brightness, blur, magnification) | done, merged (section 2b) |
+| Team logo reference | merged (`docs/logo/`) |
 
 ## 2. B0 baseline (no agent): full data
 
@@ -81,6 +83,20 @@ Mean true martensite fraction over the 20 fields: 0.286. Field 85 has the worst 
 - **Fraction error is small and unbiased:** signed error is within ±0.1 pp, mean absolute 1.4 pp. The headline number metallurgists care about (martensite area fraction) is already good.
 - **Paper baseline (different split, not comparable):** nnU-Net Dice 95.8% ferrite, 90.3% martensite (Medghalchi et al. 2024). Martensite predicted as ferrite: 12 to 20% of martensite pixels.
 - **Weights:** GitHub Release `b0-split-v2-seed0` (B0 only). Agent-track weights are PENDING (`scripts/package_weights.py`).
+
+## 2b. Robustness of B0 (Daniel, `feat/t12-robustness`, merged)
+
+B0 seed 0 (`b0-split-v2-seed0`), 20 validation fields, simulated microscope changes. Martensite IoU, then signed martensite fraction error in pp (negative = martensite missed). Clean: 0.803, −0.1 pp.
+
+| Change | Levels → martensite IoU (fraction error pp) |
+|---|---|
+| Shot noise (electrons per pixel, fewer = noisier) | 200: 0.736 (−2.9) · 50: 0.402 (−15.9) · 20: 0.110 (−25.0) · 10: 0.047 (−26.7) · 5: 0.023 (−27.2) |
+| Contrast factor | 0.5: 0.778 (−1.3) · 0.7: 0.794 (−0.4) · 1.4: 0.806 (−0.4) · 2.0: 0.789 (−0.7) |
+| Brightness offset (grey levels) | −60: 0.771 (−1.7) · −30: 0.795 (−0.8) · +30: 0.804 (+0.3) · +60: 0.797 (+0.9) |
+| Defocus blur (sigma, px) | 1: 0.804 (+0.3) · 2: 0.789 (+0.2) · 3: 0.732 (−2.3) · 4: 0.569 (−9.3) |
+| Magnification (scale factor) | 0.5: 0.752 (+1.9) · 0.75: 0.796 (+0.9) · 1.33: 0.779 (−1.6) · 2.0: 0.723 (−4.5) |
+
+Reading: **noise is where B0 breaks.** Below about 200 electrons per pixel the model stops seeing martensite and the fraction error becomes a large one-sided underestimate. Contrast and brightness changes within ±30% cost little. Blur above 2 px and scale changes of 1.33× or more hurt clearly. Files: `results/split_v2/robustness_b0.json`, `figures/robustness_b0.png`, `figures/robustness_examples_b0.png`, script `scripts/robustness.py`, test `tests/test_robustness.py` (needs torch; not run on the build laptop).
 
 ## 3. Agent runs v1.2 (done; the evidence for why v3 exists)
 
@@ -187,7 +203,7 @@ Description (max 500 characters; fill the last sentence from section 4):
 
 | Deliverable | Spec | Start from | Status |
 |---|---|---|---|
-| Write-up | 2 pages max, Google Doc, "Anyone with the link can view" | `docs/handin-summary.md`, branch `docs/t14-summary-draft` | draft with `___` |
+| Write-up | 2 pages max, Google Doc, "Anyone with the link can view" | `docs/summary/summary-draft.md` (team names, sections 1 to 4 written), `docs/handin-summary.md`, this file | draft with `___` |
 | Video | 2 to 3 minutes, YouTube public or unlisted | `docs/video-script.md` | draft with a gap for results |
 | Form | Tally; links must be public | section 8 | not started |
 | Local presentation | Thu 17 Dec, 10-minute slot, 2–3 min talk (TISS grade only) | video script | check if done |

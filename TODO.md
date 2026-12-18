@@ -13,7 +13,8 @@ Form: Tally "Project submission Form". Our challenge number is **1.21** (the for
 - [x] Notebook token: checked 18 Dec, `notebooks/mh3_colab.ipynb` in git has no token and none is in any branch's history. The local copy has one, so keep `git update-index --skip-worktree notebooks/mh3_colab.ipynb` set on every clone.
 - [x] A100 B0 run files committed (`results/colab_a100/`; weights, predictions and error maps stay gitignored).
 - [ ] `results/literature/B2.jsonl` (17 Dec 07:06, matches none of the 5 registered runs): find out what run it is, then commit or delete. Not committed.
-- [ ] **Bring teammates' branches into the submission branch:** `feat/t12-robustness` (robustness script, figures, results), `docs/t14-summary-draft` (`docs/summary/summary-draft.md`), `docs/t14-team-logo`, `david/explainers-1.21` (explainers, videos). They are on GitHub but not on `feat/t5-t7-harness-v1-3`.
+- [x] Merged into `feat/t5-t7-harness-v1-3`: `feat/t12-robustness`, `docs/t14-summary-draft`, `docs/t14-team-logo`.
+- [ ] `david/explainers-1.21` (explainers, narration, 2 videos, about 60 MB) is not merged. Decide whether the hand-in needs it.
 - [ ] **Agent outputs on GitHub:** after the v3 B2 and B3 runs, copy logbooks, memory, literature, traces and run folders (no `weights.pt`) from `MH3_RESULTS` into the repo and commit. Check what `results/literature/` is before committing it. See `docs/submission-data.md` §10.
 - [ ] Final secrets check: no keys, `.env`, tokens or private data in tracked files (including `PULSE_KEY`).
 - [ ] README explains how to run the code. Remove "Still unknown (check Slack)" items that are now answered.
@@ -31,7 +32,7 @@ Form: Tally "Project submission Form". Our challenge number is **1.21** (the for
 
 ## 3. Write-up (1–2 pages, Google Doc, "Anyone with the link can view")
 
-- [ ] Start from `docs/handin-summary.md` and the branch `docs/t14-summary-draft`.
+- [ ] Start from `docs/summary/summary-draft.md`, `docs/handin-summary.md` and `docs/submission-data.md`.
 - [ ] State the limitations: no B1, fixed settings menu (the proposal says architecture is not restricted), the hub vs Colab platform difference.
 - [ ] Disclose work done before the hackathon start.
 - [ ] Attribute everything external: dataset and paper (Medghalchi et al. 2024), nnU-Net, pretrained models, Nick's literature tool, LangChain.
