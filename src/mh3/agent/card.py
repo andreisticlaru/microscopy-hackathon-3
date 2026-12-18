@@ -47,7 +47,19 @@ class Critique(BaseModel):
 class Analysis(BaseModel):
     observations: list[str] = Field(description="what the numbers show, each with the number it rests on")
     candidate_causes: list[str] = Field(description="ranked; each with evidence for and against")
-    next_question: str = Field(description="the open question the next try should answer")
+    open_question: str = Field(description="the open question about the errors; name no setting")
+
+
+class Finding(BaseModel):
+    passage: str = Field(description="passage id exactly as read_paper returned it, e.g. W123/P12")
+    quote: str = Field(description="words copied verbatim from that passage")
+    claim: str = Field(description="what the passage shows, in one sentence of your own")
+
+
+class Findings(BaseModel):
+    """What the researcher hands back. Code checks every quote against its passage."""
+    claims: list[Finding] = Field(default_factory=list, description="claims, each resting on one quote")
+    open: list[str] = Field(default_factory=list, description="questions the papers you read do not answer")
 
 
 def card_config(card: HypothesisCard, base: dict) -> tuple[dict, dict]:

@@ -1,31 +1,64 @@
-"""Agent loop v2 for B2 and B3: one free main agent per track. v1 (loop.py) is the fixed pipeline.
+"""Agent loop v2 for B2 and B3 (harness v3): one main agent per track, sub-agents as its tools. v1 (loop.py) is
+the fixed pipeline.
 
-The main ReAct agent decides its own order: read the literature, plan, read again, run an experiment,
-inspect where it fails, plan again, ... until the run budget is spent or it calls finish.
+The main ReAct agent keeps one session for the whole track and decides its own order. It reaches the literature
+only through the researcher (ask_researcher), runs experiments (run_experiment: code checks, then the critic),
+and asks the analyst what the errors of a run show (analyse_run). Each sub-agent is a fresh, short agent with
+its own call limit and its own model from the Router (B2: one model for every role; B3: one per role), so B2
+and B3 differ only in the model per role.
+A per-track memory file (memory.py) holds the literature notes, analyses and decisions. It goes into every
+prompt and survives a crash. Context editing clears old tool output (paper text) from the main session once it
+grows past 60k tokens; the notes stay in memory. On-demand skills (skills/manifest.json) are pushed by code
+with the run result when their trigger holds.
 Code enforces only the hard limits (requirements R4, R8, R9 and the team decisions):
   - at most TRIES training runs (a crash or a timeout counts),
-  - at most 4 literature calls between two runs (Nick's session),
+  - at most 4 literature calls between two runs (Nick's session), spent by the researcher,
   - only settings from the menu, never the test split,
   - the same critic check before every run in both tracks (a "revise" costs no run, once per run).
-Code gives the keep decision, the verdict on the prediction and the logbook row; the LLM only decides.
-Resumes from the logbook, so a crash never repeats or loses a run. Same constructor as v1.
+Code gives the keep decision, the verdict on the prediction and the logbook row; the LLMs only decide.
+A failed sub-agent (model error, no answer, call limit) is recorded and the track goes on.
+Resumes from the logbook and the memory file, so a crash never repeats or loses a run. Same constructor as v1.
 """
 
 import json
 import os
 import threading
 import time
+from typing import Literal
+
+from langchain.agents.middleware import ClearToolUsesEdit, ContextEditingMiddleware
+from pydantic import BaseModel, Field
 
 from mh3._deps import append_row, read_rows
-from mh3.agent.card import Critique, HypothesisCard, card_config, verdict
+from mh3.agent.card import Analysis, Critique, Findings, HypothesisCard, card_config, verdict
 from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_mean, best_kept, error_pattern,
                             noise_band)
+from mh3.agent.memory import TrackMemory
 from mh3.agent.models import Router, UsageMeter, make_model
-from mh3.agent.skills_wiring import check_skills, load_manifest
+from mh3.agent.skills_wiring import check_skills, due_skills, load_manifest
 from mh3.config import B0_CONFIG, keep_change
 
 MAIN_CALLS = 80  # cost guard for one track (about 20 model turns per run), not a research limit
-SUB_CALLS = {"researcher": 10, "critic": 3}
+SUB_CALLS = {"researcher": 10, "analyst": 4, "critic": 3}  # model calls per sub-agent call
+# the main session only: old tool output (paper text, findings) is cleared past 60k tokens; the notes stay in memory
+MAIN_MIDDLEWARE = [ContextEditingMiddleware(edits=[ClearToolUsesEdit(
+    trigger=60000, keep=3, clear_tool_inputs=False, exclude_tools=["run_experiment", "show_state"])])]
+# the last message of an agent run that the call limit or the retry middleware ended
+LIMIT_TEXT, ERROR_TEXT = "Model call limits exceeded", "Model call failed after"
+
+KINDS = {"method": "This is a method question: it asks how a training setting or method behaves in general.",
+         "error": "This is an error question: it starts from an error seen in a run."}
+
+
+class ResearchQuestion(BaseModel):
+    question: str = Field(description="one question for the literature")
+    kind: Literal["method", "error"] = Field(
+        description="method: how a setting or method behaves in general, without material words; "
+                    "error: starts from an error seen in a run")
+
+
+class RunNumber(BaseModel):
+    run: int = Field(description="the number of a finished run")
 
 
 class AgentLoopV2:
@@ -53,39 +86,210 @@ class AgentLoopV2:
         self.skills_used, self.skills_missing = set(), set()  # missing: in the manifest but not loaded
         self.cooldown_s, self._last_run_end = cooldown_s, 0.0  # pause between runs, so the GPU/CPU cools down
         self.max_gpu_c = max_gpu_c  # None: no heat guard (tests); scripts set it, default 68 C
+        # built here, not in run_track: scripts/agent_tools.py drives _run without run_track
+        self.memory = TrackMemory.for_track(results_dir, track)
+        self.rows, self.analyses = [], []  # analyses since the last logbook row; the next row (or the track end) carries them
+
+    def _skill_text(self, role, name):
+        path = os.path.join(self.skills_dir, f"{name}.md")
+        if not os.path.exists(path):
+            self.skills_missing.add(name)
+            self.emit("skill_missing", role=role, skill=name)
+            return None
+        text = _read(path)
+        self.skills_used.add(name)
+        self.emit("skill", role=role, skill=name, chars=len(text))
+        return text
 
     def _skills(self, role):
-        texts = []
-        for name in self.manifest["always"][role]:
-            path = os.path.join(self.skills_dir, f"{name}.md")
-            if os.path.exists(path):
-                texts.append(_read(path))
-                self.skills_used.add(name)
-                self.emit("skill", role=role, skill=name, chars=len(texts[-1]))
-            else:
-                self.skills_missing.add(name)
-                self.emit("skill_missing", role=role, skill=name)
-        return texts
+        return [t for t in (self._skill_text(role, n) for n in self.manifest["always"][role]) if t]
 
-    def _agent(self, role, tools, user_text, calls):
+    def _due_skill_text(self):
+        """The text of every on-demand skill whose trigger holds now, for the main agent."""
+        names = due_skills(self.rows, self.tries, self.manifest)
+        texts = [t for t in (self._skill_text("main", n) for n in names) if t]
+        return "\n\nSkills for this moment, pushed by code:\n\n" + "\n\n".join(texts) if texts else ""
+
+    def _agent(self, role, tools, content, calls, step, middleware=None):
+        """One agent run. step names the purpose of the call (propose, research, analyse, critic) for the cost
+        per step. content is the user message: text, or content blocks."""
         from langchain.agents import create_agent
         from langchain.agents.middleware import ModelCallLimitMiddleware, ModelRetryMiddleware
 
         name = self.router.pick(role)
-        self.emit("agent_start", role=role, model=name, why=self.router.log[-1]["why"], tools=[t.name for t in tools])
+        self.emit("agent_start", role=role, step=step, model=name, why=self.router.log[-1]["why"],
+                  tools=[t.name for t in tools])
         agent = create_agent(self.model_factory(name, role, self.meter), tools,
                              system_prompt="\n\n".join([self.system, *self._skills(role)]),
                              middleware=[ModelCallLimitMiddleware(run_limit=calls, exit_behavior="end"),
-                                         ModelRetryMiddleware(max_retries=2)])
-        self.emit("prompt", role=role, text=user_text)
-        cfg = {"recursion_limit": 4 * calls + 10}
+                                         ModelRetryMiddleware(max_retries=2), *(middleware or [])])
+        self.emit("prompt", role=role, step=step, text=content)
+        cfg = {"recursion_limit": 4 * calls + 10, "metadata": {"mh3_role": role, "mh3_step": step}}
         if self.tracer:
-            cfg.update(callbacks=[self.tracer], metadata={"mh3_role": role})
-        result = agent.invoke({"messages": [{"role": "user", "content": user_text}]}, cfg)
+            cfg["callbacks"] = [self.tracer]
+        result = agent.invoke({"messages": [{"role": "user", "content": content}]}, cfg)
         msgs = result.get("messages", [])
         text = msgs[-1].text if msgs and hasattr(msgs[-1], "text") else ""
-        self.emit("agent_end", role=role, text=text)
+        self.emit("agent_end", role=role, step=step, text=text)
         return text
+
+    # ------------------------------------------------------------------ sub-agents
+
+    def _sub_run(self, role, step, tools, content, calls=None):
+        """Run one sub-agent. Returns (text, error); error is None unless the run broke or hit its limit."""
+        calls = calls or SUB_CALLS[role]
+        try:
+            text = self._agent(role, tools, content, calls, step)
+        except Exception as e:  # a model or tool error the middleware did not absorb; KeyboardInterrupt still stops
+            return "", f"{type(e).__name__}: {e}"[:300]
+        if text.startswith(LIMIT_TEXT):
+            return text, f"it reached its limit of {calls} model calls"
+        if text.startswith(ERROR_TEXT):
+            return text, text[:300]
+        return text, None
+
+    def _sub_failed(self, role, reason):
+        self.router.failed(role)
+        self.emit("agent_failed", role=role, reason=reason)
+        return f"{role} failed: {reason}. Nothing was stored. You can call the tool again or go on without it."
+
+    @staticmethod
+    def _submit_tool(name, schema, holder, description):
+        from langchain_core.tools import StructuredTool
+
+        def submit(**kw):
+            holder["obj"] = schema(**kw)
+            return "Recorded. Reply with one short line."
+        return StructuredTool.from_function(submit, name=name, args_schema=schema, description=description)
+
+    def _research_tools(self, counts, try_number):
+        """The session's literature tools, wrapped so every call is written to memory as it happens."""
+        from langchain_core.tools import StructuredTool
+        from mh3.literature import langchain_tools
+
+        def wrap(base):
+            def call(**kw):
+                try:
+                    text, row = base.func(**kw)
+                except Exception as e:
+                    self._note_literature(base.name, kw, {"status": "error", "error": f"{type(e).__name__}: {e}"},
+                                          counts, try_number)
+                    raise
+                self._note_literature(base.name, kw, row or {}, counts, try_number)
+                return text, row
+            return StructuredTool.from_function(call, name=base.name, description=base.description,
+                                                args_schema=base.args_schema, response_format="content_and_artifact",
+                                                handle_tool_error=True)
+        return [wrap(t) for t in langchain_tools(self.lit)]
+
+    def _note_literature(self, tool, args, row, counts, try_number):
+        status = row.get("status") or "ok"
+        if status in ("refused", "off"):
+            return  # no call was made (limit reached, or literature off)
+        if tool == "search_papers":
+            data = {"tool": tool, "query": args.get("query", ""), "why": args.get("why", "")}
+        else:
+            paper = row.get("paper") if isinstance(row.get("paper"), dict) else {}
+            data = {"tool": tool, "paper": paper.get("id") or args.get("paper_id", ""),
+                    "question": args.get("question", ""), "section": args.get("section")}
+        if status != "ok":
+            data["error"] = str(row.get("error") or status)
+            counts["failed"] += 1
+        self.memory.add("literature", try_number, data)
+
+    def _researcher_prompt(self, question, kind):
+        return "\n\n".join([
+            self.memory.text(),
+            f"Question from the main agent: {question}\n{KINDS[kind]}",
+            f"Literature calls left: {self.lit.calls_left()}. Each search or read uses one. Do not send a search "
+            "listed above again. Read a paper listed above again only with a new question.",
+            "When you are done, call submit_findings once. Give each claim with its passage id and a quote copied "
+            "word for word from that passage. Code checks every quote and drops a quote it cannot find in its "
+            "passage. List what stays open."])
+
+    def _research(self, question, kind, step="research", calls=None, try_number=None):
+        """Run the researcher once. Returns (text for the main agent, findings or None).
+        findings = {"claims": [{"passage", "quote", "claim"}], "open": [str], "failed_calls": int}, with only
+        the quotes that passed the session's check. Searches, reads and accepted quotes go to memory."""
+        t = len(self.rows) + 1 if try_number is None else try_number
+        holder, counts = {}, {"failed": 0}
+        tools = [*self._research_tools(counts, t),
+                 self._submit_tool("submit_findings", Findings, holder,
+                                   "Hand back your findings. Each claim needs the passage id and a quote copied word "
+                                   "for word from that passage. Code checks every quote.")]
+        text, error = self._sub_run("researcher", step, tools, self._researcher_prompt(question, kind), calls)
+        left = f"Literature calls left: {self.lit.calls_left()}."
+        if "obj" not in holder:
+            reason = error or ("" if text.strip() else "it ended without findings and without text")
+            if reason:
+                return self._sub_failed("researcher", reason) + " " + left, None
+            self.router.succeeded("researcher")
+            return (f"The researcher gave no checked findings, so cite nothing from this reply. Its reply:\n{text}\n"
+                    f"{left}"), None
+        self.router.succeeded("researcher")
+        kept, dropped = [], []
+        for c in holder["obj"].claims:
+            ev = self.lit.check_evidence([{"passage": c.passage, "quote": c.quote, "supports": f"{kind} question",
+                                           "expect": c.claim}])
+            if ev.ok:
+                kept.append(c.model_dump())
+                self.memory.add("literature", t, {"tool": "quote", **c.model_dump()})
+            else:
+                dropped.append(f"{c.passage}: {'; '.join(ev.problems)}")
+        findings = {"claims": kept, "open": list(holder["obj"].open), "failed_calls": counts["failed"]}
+        self.emit("findings", findings=findings, dropped=dropped)
+        lines = ["Researcher findings. Each quote below passed the check against its passage."]
+        lines += [f"- {c['passage']}: {c['claim']} Quote: {json.dumps(c['quote'], ensure_ascii=False)}" for c in kept]
+        if not kept:
+            lines.append("- No claim with a quote that passed the check.")
+        if findings["open"]:
+            lines += ["Open questions:", *(f"- {q}" for q in findings["open"])]
+        if dropped:
+            lines += ["Dropped quotes (not stored, do not cite them):", *(f"- {d}" for d in dropped)]
+        if counts["failed"]:
+            lines.append(f"Literature calls that failed: {counts['failed']}.")
+        lines.append(left)
+        return "\n".join(lines), findings
+
+    @staticmethod
+    def _fields_text(row):
+        """Every validation field of a run, worst first (what inspect_errors shows), or None."""
+        per = (row or {}).get("per_image")
+        if not per:
+            return None
+        per = sorted(per, key=lambda p: p["iou_martensite"])
+        return "field  iou_martensite  true_frac  pred_frac\n" + "\n".join(
+            f"{p['id']:>5}  {p['iou_martensite']:.3f}  {p['frac_gt']:.3f}  {p['frac_pred']:.3f}" for p in per)
+
+    def _analyst_content(self, row):
+        """The analyst's message for one run: text only for now (Task 8 adds the error maps as images)."""
+        facts = {k: row.get(k) for k in ("try", "change", "hypothesis", "status", "val", "decision",
+                                         "decision_reason", "verdict", "errors")}
+        return "\n\n".join([
+            self._state(),
+            f"Run {row['try']} to analyse, as computed by code:\n{json.dumps(facts, indent=1, default=str)}",
+            "Per-field scores: every validation field of this run, worst first:\n"
+            + (self._fields_text(row) or "none (the run failed)"),
+            "Say what the errors of this run show and what could cause them. Report errors, not settings: name no "
+            "setting and no value to try next. End with the open question about the errors. Call submit_analysis once."])
+
+    def _analyse(self, run):
+        row = next((r for r in self.rows if r["try"] == run), None)
+        if row is None:
+            return f"Run {run} does not exist. Finished runs: {[r['try'] for r in self.rows] or 'none'}."
+        holder = {}
+        tool = self._submit_tool("submit_analysis", Analysis, holder, "Submit your analysis of the run's errors.")
+        self.emit("step", step="analyse")
+        _, error = self._sub_run("analyst", "analyse", [tool], self._analyst_content(row))
+        self.emit("step", step="propose")
+        if "obj" not in holder:
+            return self._sub_failed("analyst", error or "it ended without calling submit_analysis")
+        self.router.succeeded("analyst")
+        data = {"run": run, **holder["obj"].model_dump()}
+        self.memory.add("analysis", run, data)
+        self.analyses.append(data)
+        self.emit("analysis", analysis=data)
+        return json.dumps(data, indent=1, ensure_ascii=False)
 
     # ------------------------------------------------------------------ state
 
@@ -102,6 +306,7 @@ class AgentLoopV2:
                  "frac_mae_pp": (r.get("val") or {}).get("frac_mae_pp"), "decision": r.get("decision"),
                  "verdict": (r.get("verdict") or {}).get("verdict")} for r in self.rows]
         lit = str(self.lit.calls_left()) if self.lit is not None else "none (literature is off in this run)"
+        due = due_skills(self.rows, self.tries, self.manifest)
         return "\n".join([
             f"Track {self.track}. Training runs left: {self.tries - len(self.rows)} of {self.tries}.",
             f"Current best configuration (a run changes this): {json.dumps(cfg)}",
@@ -109,6 +314,8 @@ class AgentLoopV2:
             f"Seed noise band (2 x B0 std): {json.dumps({k: round(v, 4) for k, v in self.noise.items()})}",
             f"Runs so far: {json.dumps(runs)}",
             f"Literature calls left before the next run: {lit}",
+            f"On-demand skills that apply now: {', '.join(due) if due else 'none'}.",
+            self.memory.text(),
         ])
 
     # ------------------------------------------------------------------ tools of the main agent
@@ -120,9 +327,19 @@ class AgentLoopV2:
         def run_experiment(**kw):
             return loop._run(HypothesisCard(**kw))
 
+        def ask_researcher(question, kind):
+            loop.emit("step", step="research")
+            text, _ = loop._research(question, kind)
+            loop.emit("step", step="propose")
+            return text
+
+        def analyse_run(run):
+            return loop._analyse(run)
+
         @tool
         def show_state() -> str:
-            """The current best configuration, its scores, all runs so far and what is left of the budget."""
+            """The current best configuration, its scores, all runs so far, what is left of the budget and the
+            notes of this track."""
             return loop._state()
 
         @tool
@@ -130,12 +347,7 @@ class AgentLoopV2:
             """Every validation field of a finished run, worst first: martensite IoU, true and predicted
             martensite fraction. Shows whether errors are spread out or come from a few fields."""
             row = next((r for r in loop.rows if r["try"] == run), None)
-            per = (row or {}).get("per_image")
-            if not per:
-                return f"run {run} has no per-field scores (failed, or not run yet)"
-            per = sorted(per, key=lambda p: p["iou_martensite"])
-            return "field  iou_martensite  true_frac  pred_frac\n" + "\n".join(
-                f"{p['id']:>5}  {p['iou_martensite']:.3f}  {p['frac_gt']:.3f}  {p['frac_pred']:.3f}" for p in per)
+            return loop._fields_text(row) or f"run {run} has no per-field scores (failed, or not run yet)"
 
         @tool
         def finish(summary: str) -> str:
@@ -146,27 +358,33 @@ class AgentLoopV2:
         tools = [StructuredTool.from_function(
             run_experiment, name="run_experiment", args_schema=HypothesisCard,
             description="Run one experiment: menu changes plus your hypothesis card. Code checks the card (menu, not "
-                        "run before, quotes verbatim from passages you read), then a reviewer checks the method; a "
-                        "rejection costs no run. Uses one training run (8 min). Returns the scores, the keep decision, "
-                        "the verdict on your prediction and where the errors sit."),
+                        "run before, quotes verbatim from passages the researcher returned), then a reviewer checks "
+                        "the method; a rejection costs no run. Uses one training run (8 min). Returns the scores, the "
+                        "keep decision, the verdict on your prediction and where the errors sit."),
+            StructuredTool.from_function(
+                analyse_run, name="analyse_run", args_schema=RunNumber,
+                description="Ask the analyst what the errors of a finished run show. It reads the run's scores, "
+                            "where the errors sit and the notes of this track, and returns observations, candidate "
+                            "causes and an open question about the errors. It names no setting. Uses no training run."),
             show_state, inspect_errors, finish]
         if self.lit is not None:
-            from mh3.literature import langchain_tools
-            tools += langchain_tools(self.lit)
+            tools.insert(0, StructuredTool.from_function(
+                ask_researcher, name="ask_researcher", args_schema=ResearchQuestion,
+                description="Ask the researcher one literature question. It searches and reads papers with the "
+                            "literature calls left before the next run and returns claims with passage ids and "
+                            "quotes that code has checked. Only these passages can be cited in a card."))
         return tools
 
     def _critique(self, card):
-        from langchain_core.tools import StructuredTool
         holder = {}
-
-        def submit_review(**kw):
-            holder["obj"] = Critique(**kw)
-            return "Recorded. Reply with one short line."
-        tool = StructuredTool.from_function(submit_review, name="submit_review", args_schema=Critique,
-                                            description="Submit your review of the proposed run.")
-        self._agent("critic", [tool], f"{self._state()}\n\nProposed run (author not shown):\n"
-                                      f"{card.model_dump_json(indent=1)}", SUB_CALLS["critic"])
-        (self.router.succeeded if "obj" in holder else self.router.failed)("critic")
+        tool = self._submit_tool("submit_review", Critique, holder, "Submit your review of the proposed run.")
+        _, error = self._sub_run("critic", "critic", [tool], f"{self._state()}\n\nProposed run (author not shown):\n"
+                                                             f"{card.model_dump_json(indent=1)}")
+        if "obj" in holder:
+            self.router.succeeded("critic")
+        else:
+            self.router.failed("critic")
+            self.emit("agent_failed", role="critic", reason=error or "it ended without calling submit_review")
         return holder.get("obj")
 
     def _reject(self, problems):
@@ -214,6 +432,9 @@ class AgentLoopV2:
         row = self._train(len(self.rows) + 1, card, change, config, citations, ref, best)
         self.rows.append(row)
         append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier runs
+        # after the logbook row: a crash in between leaves no decision for a run the rerun will repeat
+        self.memory.add("decision", row["try"], {"change": row["change"], "decision": row["decision"],
+                                                 "reason": row["decision_reason"]})
         self.log(f"[{self.track}] run {row['try']}: {row['status']} {row['decision']} ({row['decision_reason']}); "
                  f"LLM ${row['llm']['cost_usd']:.3f}")
         self.emit("try_end", attempt=row["try"], status=row["status"], decision=row["decision"], llm=row["llm"],
@@ -224,7 +445,7 @@ class AgentLoopV2:
         out = {"headline": self._headline(row, ref, best)}
         out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors")})
         out.update(scores=row["val"], runs_left=self.tries - len(self.rows))
-        return json.dumps(out, indent=1, default=str)
+        return json.dumps(out, indent=1, default=str) + self._due_skill_text()
 
     # ------------------------------------------------------------------ heat guard (GPU below MH3_MAX_GPU_C)
 
@@ -319,7 +540,8 @@ class AgentLoopV2:
                "actor": f"agent-{self.track}", "human_minutes": 0, "run_id": res.run_id, "status": res.status,
                "val": val, "gpu_seconds": res.gpu_seconds, "change": change, "config": config,
                "card": card.model_dump(), "hypothesis": card.hypothesis, "sources": sources, "citations": citations,
-               "critique": self.critiques, "rejected_cards": self.rejected}
+               "critique": self.critiques, "rejected_cards": self.rejected,
+               "analyses": self.analyses}  # the analyst's answers on earlier runs, made while this run was planned
         if res.status != "ok":
             row.update(decision="failed", decision_reason=(res.error or "")[-600:], verdict=None)
         else:
@@ -340,26 +562,30 @@ class AgentLoopV2:
         row["wall_seconds"] = round(time.perf_counter() - self.t0, 1)
         # the next row counts from here
         self.calls0, self.routes0, self.t0 = len(self.meter.calls), len(self.router.log), time.perf_counter()
-        self.critiques, self.rejected, self.revised = [], [], False
+        self.critiques, self.rejected, self.revised, self.analyses = [], [], False, []
         return row
 
     # ------------------------------------------------------------------ the track
 
     def run_track(self):
         self.rows = read_rows(self.track, self.results_dir)
-        self.finished, self.revised, self.critiques, self.rejected = None, False, [], []
+        self.finished, self.revised, self.critiques, self.rejected, self.analyses = None, False, [], [], []
         self.calls0, self.routes0, self.t0 = 0, 0, time.perf_counter()
-        self.emit("track_start", track=self.track, tries=self.tries, done=len(self.rows), b0_summary=self.summary_path)
+        self.emit("track_start", track=self.track, tries=self.tries, done=len(self.rows), b0_summary=self.summary_path,
+                  memory=self.memory.path)
         if len(self.rows) < self.tries:
             if self.lit is not None:
                 self.lit.start_try(len(self.rows) + 1)
+            how = ("Ask the researcher with ask_researcher when you need the literature. " if self.lit is not None
+                   else "Literature is off in this run, so plan from your own reasoning. ")
             self.emit("step", step="propose")
-            self._agent("main", self._tools(), self._state() + "\n\nWork as a researcher: read, plan, run, inspect, "
-                        "and plan again, in whatever order helps. Use the training runs well. Call finish when the "
-                        "budget is spent or a further run would not teach anything.", MAIN_CALLS)
+            self._agent("main", self._tools(), self._state() + self._due_skill_text() + "\n\n" + how +
+                        "Run an experiment with run_experiment. After a run, call analyse_run to learn what its errors "
+                        "show, and plan the next run from that. Call finish when the budget is spent or a further run "
+                        "would not teach anything.", MAIN_CALLS, "propose", middleware=MAIN_MIDDLEWARE)
             if len(self.rows) < self.tries and self.finished is None:
                 self.log(f"[{self.track}] the agent stopped with {self.tries - len(self.rows)} run(s) unused")
         best = best_kept(self.rows)
-        self.emit("track_end", track=self.track, finished=self.finished,
+        self.emit("track_end", track=self.track, finished=self.finished, analyses=self.analyses,
                   best=best and {"try": best["try"], "change": best["change"], "val": best["val"]})
         return best

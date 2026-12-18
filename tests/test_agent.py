@@ -95,7 +95,7 @@ def go():
 
 def analysis():
     return [call("submit_analysis", {"observations": ["IoU 0.82"], "candidate_causes": ["lr"],
-                                     "next_question": "seed?"})]
+                                     "open_question": "seed?"})]
 
 
 def test_one_try_keeps_and_logs(tmp_path, summary):
@@ -105,7 +105,7 @@ def test_one_try_keeps_and_logs(tmp_path, summary):
     best = loop.run_track()
     assert runner.seen[0]["lr"] == pytest.approx(0.001)
     assert best["decision"] == "keep" and best["verdict"]["verdict"] == "confirmed"
-    assert best["analysis"]["next_question"] == "seed?"
+    assert best["analysis"]["open_question"] == "seed?"
     assert best["skills_missing"] == [] and "propose" in best["skills_used"]
     assert [c["role"] for c in best["model_choices"]] == ["main", "critic", "analyst"]
     assert best["model_choices"][0]["model"] == "claude-opus-5-5"
@@ -299,7 +299,6 @@ def test_rejected_cards_kept_from_every_propose_round(tmp_path, summary):
     assert len(rejected) == 2 and "7" in rejected[0][0] and "9" in rejected[1][0]
 
 
-@pytest.mark.xfail(strict=True, reason="memory is wired into the loop in Task 5")
 def test_resume_keeps_memory_and_runs(tmp_path, summary):
     """Review Focus 1: a crash during run 2, then a rerun on the same results dir: no run repeated or lost,
     and the memory written in try 1 is still there."""
@@ -324,3 +323,207 @@ def test_resume_keeps_memory_and_runs(tmp_path, summary):
     assert [r["try"] for r in rows] == [1, 2]
     assert rows[1]["config"]["lr"] == pytest.approx(0.0001)
     assert any(e["try"] == 1 for e in TrackMemory.for_track(str(tmp_path / "res"), "B2").entries())
+
+
+# ---------------------------------------------------------------------- v3: sub-agents as tools (Task 5)
+
+
+class ReadingLit(FakeLit):
+    """FakeLit with the two literature tools: every call spends one of the try's calls, no network."""
+
+    def __init__(self, fail=False):
+        super().__init__()
+        self.left, self.fail = 4, fail
+
+    def start_try(self, n):
+        super().start_try(n)
+        self.left = 4
+
+    def calls_left(self):
+        return self.left
+
+    def search_papers(self, query, why=""):
+        self.left -= 1
+        if self.fail:
+            return "search_papers failed: HTTP 429", {"tool": "search_papers", "status": "error", "query": query,
+                                                      "why": why, "error": "HTTP 429"}
+        return f"Search: {query}\n[1] openalex:W1 | A paper", {"tool": "search_papers", "status": "ok",
+                                                                "query": query, "why": why}
+
+    def read_paper(self, paper_id, question="", section=None):
+        self.left -= 1
+        return "[W1/P1 | Results]\nsome words", {"tool": "read_paper", "status": "ok", "paper_id": paper_id,
+                                                  "question": question, "paper": {"id": "openalex:W1"}}
+
+
+def finding(passage, claim="Smaller steps change the result."):
+    return {"passage": passage, "quote": "a quote copied word for word from the passage", "claim": claim}
+
+
+def tool_outputs(tracer, prefix=""):
+    return [e["output"] for e in tracer.history if e["kind"] == "tool_end" and e["output"].startswith(prefix)]
+
+
+def test_main_reaches_literature_only_through_researcher(tmp_path, summary):
+    loop = make_v2(tmp_path, summary, script({}), fake_runner(0.82), lit=ReadingLit())
+    names = [t.name for t in loop._tools()]
+    assert "ask_researcher" in names and "analyse_run" in names
+    assert "search_papers" not in names and "read_paper" not in names
+    off = [t.name for t in make_v2(tmp_path, summary, script({}), fake_runner(0.82))._tools()]
+    assert "ask_researcher" not in off and "search_papers" not in off and "analyse_run" in off
+
+
+def test_researcher_writes_memory(tmp_path, summary):
+    from mh3.agent.memory import TrackMemory
+    lit = ReadingLit()
+    researcher = [call("search_papers", {"query": "Focal  loss", "why": "class balance"}, 0),
+                  call("read_paper", {"paper_id": "W1", "question": "what loss?"}, 1)]
+    main = [call("ask_researcher", {"question": "What does focal loss change?", "kind": "method"}, 0),
+            call("finish", {"summary": "read only"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "researcher": [researcher]}), fake_runner(0.82),
+            lit=lit).run_track()
+    mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
+    lit_entries = [e["data"] for e in mem.entries("literature")]
+    assert len(lit_entries) == 2
+    assert lit_entries[0] == {"tool": "search_papers", "query": "Focal  loss", "why": "class balance"}
+    assert lit_entries[1] == {"tool": "read_paper", "paper": "openalex:W1", "question": "what loss?", "section": None}
+    assert mem.queries() == {"focal loss"} and lit.left == 2  # both calls came out of the try's budget
+
+
+def test_researcher_quotes_checked_and_prompt_has_notes(tmp_path, summary):
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    mem = TrackMemory.for_track(str(tmp_path / "res"), "B2")
+    mem.add("literature", 1, {"tool": "search_papers", "query": "learning rate budget", "why": "w"})
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    researcher = [call("submit_findings", {"claims": [finding("P1"), finding("P9")], "open": ["why thin regions?"]})]
+    main = [call("ask_researcher", {"question": "Why are thin regions missed?", "kind": "error"}, 0),
+            call("finish", {"summary": "s"}, 1)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [researcher]}), fake_runner(0.82),
+                   lit=ReadingLit(), tracer=tracer)
+    loop.run_track()
+    quotes = [e["data"] for e in mem.entries("literature") if e["data"]["tool"] == "quote"]
+    assert [q["passage"] for q in quotes] == ["P1"]  # P9 failed the check: not stored
+    reply = tool_outputs(tracer, "Researcher findings")[0]
+    assert "P1: Smaller steps change the result." in reply and "why thin regions?" in reply
+    assert "Dropped quotes" in reply and "P9" in reply.split("Dropped quotes")[1]
+    prompt = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "researcher")
+    assert '"learning rate budget"' in prompt and "error question" in prompt
+    assert loop.router.failures["researcher"] == 0
+
+
+def test_analyst_answer_stored(tmp_path, summary):
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    answer = {"observations": ["IoU 0.82 on field a"], "candidate_causes": ["boundary pixels"],
+              "open_question": "Why are the thin regions of field a missed?"}
+    main = [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1), call("finish", {"summary": "s"}, 2)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [go()],
+                                              "analyst": [[call("submit_analysis", answer)]]}),
+                   fake_runner(0.82), tracer=tracer)
+    loop.run_track()
+    stored = [e["data"] for e in TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("analysis")]
+    assert stored == [{"run": 1, **answer}]
+    assert json.loads(tool_outputs(tracer, '{\n "run": 1')[0])["open_question"] == answer["open_question"]
+    end = next(e for e in tracer.history if e["kind"] == "track_end")
+    assert end["analyses"] == [{"run": 1, **answer}]  # after the last run: carried by the track end
+    analyst_prompt = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "analyst")
+    assert "field" in analyst_prompt and "name no setting" in analyst_prompt
+
+
+def test_analysis_goes_into_next_row(tmp_path, summary):
+    answer = {"observations": ["o"], "candidate_causes": ["c"], "open_question": "q?"}
+    main = [call("run_experiment", card(), 0), call("analyse_run", {"run": 1}, 1),
+            call("run_experiment", card(lr="0.0001"), 2), call("finish", {"summary": "s"}, 3)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [go(), go()],
+                                       "analyst": [[call("submit_analysis", answer)]]}),
+            fake_runner(0.82), tries=2).run_track()
+    from mh3._deps import read_rows
+    rows = read_rows("B2", str(tmp_path / "res"))
+    assert rows[0]["analyses"] == [] and rows[1]["analyses"] == [{"run": 1, **answer}]
+
+
+def test_failed_subagent_is_recorded(tmp_path, summary):
+    """Review Focus 2: a researcher that ends without findings and without text, and an analyst that never
+    submits: both recorded as failed, the track goes on."""
+    from mh3._deps import read_rows
+    from mh3.agent.memory import TrackMemory
+    from mh3.agent.trace import Tracer
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    main = [call("ask_researcher", {"question": "lr?", "kind": "method"}, 0), call("run_experiment", card(), 1),
+            call("analyse_run", {"run": 1}, 2), call("finish", {"summary": "s"}, 3)]
+    blank = [AIMessage(content=" ")]  # no text (the fake stream skips a message with no content at all)
+    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [blank],
+                                              "critic": [go()], "analyst": [[AIMessage(content="no tool")]]}),
+                   fake_runner(0.82), lit=ReadingLit(), tracer=tracer)
+    loop.run_track()
+    assert tool_outputs(tracer, "researcher failed: ") and tool_outputs(tracer, "analyst failed: ")
+    assert loop.router.failures["researcher"] == 1 and loop.router.failures["analyst"] == 1
+    rows = read_rows("B2", str(tmp_path / "res"))
+    assert len(rows) == 1 and rows[0]["status"] == "ok" and loop.finished == "s"
+    assert TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("analysis") == []
+
+
+def test_researcher_call_limit_is_failure(tmp_path, summary, monkeypatch):
+    import mh3.agent.loop_v2 as v2
+    from mh3.agent.trace import Tracer
+    monkeypatch.setitem(v2.SUB_CALLS, "researcher", 1)
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    researcher = [call("search_papers", {"query": "q", "why": "w"}, 0)]  # the second model call is over the limit
+    main = [call("ask_researcher", {"question": "lr?", "kind": "method"}, 0), call("finish", {"summary": "s"}, 1)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "researcher": [researcher]}), fake_runner(0.82),
+                   lit=ReadingLit(), tracer=tracer)
+    loop.run_track()
+    out = tool_outputs(tracer, "researcher failed: ")
+    assert out and "limit of 1 model calls" in out[0] and loop.router.failures["researcher"] == 1
+
+
+def test_due_skill_text_in_run_result(tmp_path, summary):
+    from mh3.agent.loop import SKILLS
+    from mh3.agent.trace import Tracer
+    first = open(f"{SKILLS}/read-error-map.md", encoding="utf-8").readline().strip()
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    main = [call("run_experiment", card(), 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
+    loop = make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}), fake_runner(0.82), tries=2,
+                   tracer=tracer)
+    loop.run_track()
+    result = tool_outputs(tracer, '{\n "headline"')[0]
+    assert first in result
+    state = tool_outputs(tracer, "Track B2.")[0]
+    assert "read-error-map" in state and "last-try" in state  # one run left after run 1 of 2
+    assert {"read-error-map", "last-try"} <= set(loop.skills_used)
+
+
+def test_main_agent_alone_gets_context_editing(tmp_path, summary, monkeypatch):
+    import langchain.agents as la
+    from langchain_core.callbacks import BaseCallbackHandler
+    from mh3.agent.loop_v2 import MAIN_MIDDLEWARE
+    edit = MAIN_MIDDLEWARE[0].edits[0]
+    assert (edit.trigger, edit.keep, edit.clear_tool_inputs) == (60000, 3, False)
+    assert set(edit.exclude_tools) == {"run_experiment", "show_state"}
+    real, built, steps = la.create_agent, [], []
+
+    def spy(model, tools, **kw):
+        built.append(([t.name for t in tools], [type(m).__name__ for m in kw.get("middleware") or []]))
+        return real(model, tools, **kw)
+    monkeypatch.setattr(la, "create_agent", spy)
+
+    class Steps(BaseCallbackHandler):
+        def on_chat_model_start(self, serialized, messages, *, run_id, metadata=None, **kw):
+            steps.append(((metadata or {}).get("mh3_role"), (metadata or {}).get("mh3_step")))
+    inner = script({"main": [[call("ask_researcher", {"question": "lr?", "kind": "method"}, 0),
+                              call("run_experiment", card(), 1), call("analyse_run", {"run": 1}, 2),
+                              call("finish", {"summary": "s"}, 3)]],
+                    "researcher": [[]], "critic": [go()], "analyst": [analysis()]})
+
+    def factory(name, role, meter):
+        m = inner(name, role, meter)
+        m.callbacks = [meter, Steps()]
+        return m
+    make_v2(tmp_path, summary, factory, fake_runner(0.82), lit=ReadingLit()).run_track()
+    main = [mw for names, mw in built if "run_experiment" in names]
+    subs = [mw for names, mw in built if "run_experiment" not in names]
+    assert len(main) == 1 and "ContextEditingMiddleware" in main[0]
+    assert len(subs) == 3 and all("ContextEditingMiddleware" not in mw for mw in subs)
+    assert {("main", "propose"), ("researcher", "research"), ("critic", "critic"), ("analyst", "analyse")} <= set(steps)
