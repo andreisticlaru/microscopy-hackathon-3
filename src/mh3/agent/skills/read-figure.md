@@ -1,7 +1,7 @@
 # Read a table or a figure caption
-Role: main, researcher. Use when: a `read_paper` reply lists tables, or serves a passage whose section is a table or ends in "caption", and your question may be answered there.
+Role: main, researcher. Use when: a `read_paper` reply lists tables, or serves a passage whose section is a table or ends in "caption", and your question may be answered there. The researcher calls `read_paper`. The main agent reads the passages the researcher quotes.
 
-The tool serves no pictures. A figure reaches you only as its caption. A table reaches you as text: the caption, then the cells split by " | " and the rows split by " ; ". To read a listed table, pass its name as `section`, for example `section="Table 3"`. A figure caption is read the same way, with the label the body text uses. Each read is a literature call.
+The tool serves no pictures. A figure reaches you only as its caption. A table reaches you as text: the caption, then the cells split by " | " and the rows split by " ; ". To read a listed table, pass its name as `section`, for example `section="Table 3"`. A figure caption is read the same way, with the label the body text uses. Each read is a literature call. If you are the main agent, ask the researcher to read the table by its name.
 
 Before you take a number:
 - **Fix the frame.** Which quantity, which unit, on which data, and is higher or lower better? Take it from the header row, the caption or the body. If none says it, write "unit unknown" and compare the number with nothing.

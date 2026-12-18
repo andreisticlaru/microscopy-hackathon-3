@@ -157,3 +157,34 @@ def test_manifest_shape():
     assert m["on_demand"] == {"read-error-map": "run_ok", "failed-run": "run_failed", "stuck": "two_without_gain",
                               "last-try": "one_run_left"}
     assert json.dumps(m)  # plain JSON
+
+
+def _read_skill(name):
+    with open(os.path.join(SKILLS, f"{name}.md"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def test_research_skill_rules_present():
+    text = _read_skill("research")
+    for phrase in ("method question", "error question", "Table", "ask_researcher", "section=\"Table",
+                   "If you are the main agent", "If you are the researcher", "notes"):
+        assert phrase in text, phrase
+
+
+# Loop v3: the main agent reaches the literature only through ask_researcher (Task 5).
+MAIN_LACKS = ("search_papers", "read_paper")
+
+
+def _blocks_naming_missing_tools(text):
+    """Blocks (split at blank lines) that name a tool main does not have and do not name the researcher.
+
+    The "Role: ..." clause of the header is cut first: it names the researcher for every skill of both roles."""
+    text = re.sub(r"(?m)^Role:[^.]*\.", "", text)
+    return [b.strip() for b in re.split(r"\n[ \t]*\n", text)
+            if any(t in b for t in MAIN_LACKS) and "researcher" not in b.lower()]
+
+
+def test_main_skills_send_literature_through_researcher():
+    for name in load_manifest(SKILLS)["always"]["main"]:
+        assert _blocks_naming_missing_tools(_read_skill(name)) == [], name
+    assert _blocks_naming_missing_tools("Role: main, researcher. Use when: you call `read_paper`.\n\nMore.")

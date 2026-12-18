@@ -189,6 +189,7 @@ def main(argv=None):
         if tmp:
             tmp.cleanup()
     print(f"done: {len(keys) - failed} measured, {failed} failed, device {table['device']}, written to {out}")
+    print(f"Now run: python scripts/menu_facts.py --platform {args.platform} --write and commit docs/briefing/briefing.md")
     return 0
 
 
