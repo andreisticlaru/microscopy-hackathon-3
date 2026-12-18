@@ -654,3 +654,97 @@ def test_no_phase_when_literature_is_off(tmp_path, summary):
     make_v2(tmp_path, summary, script({"main": [[call("finish", {"summary": "s"}, 0)]]}), fake_runner(0.82),
             tracer=tracer).run_track()
     assert phase_runs(tracer) == [] and TrackMemory.for_track(str(tmp_path / "res"), "B2").entries("brief") == []
+
+
+# ---------------------------------------------------------------------- v3: epochs, curve, expected epochs (Task 7)
+
+TRAIN_LOG = "tests/fixtures/train_run_hub_B2/train.log"  # a real 8 minute run on the hub V100: 148 epochs
+
+
+def logging_runner(iou, results_dir, run_dir_known=False):
+    """fake_runner that leaves a real train.log in <results_dir>/runs/<run_id>, like the runner does."""
+    import os
+    import shutil
+    inner = fake_runner(iou)
+
+    def run(config, track, seed=0, **kw):
+        res = inner(config, track, seed, **kw)
+        run_id = f"r{len(inner.seen)}"
+        d = os.path.join(results_dir, "runs", run_id)
+        os.makedirs(d, exist_ok=True)
+        shutil.copy(TRAIN_LOG, os.path.join(d, "train.log"))
+        return RunResult(run_id, res.status, res.val, res.gpu_seconds, res.wall_seconds, None,
+                         d if run_dir_known else "")
+    run.seen = inner.seen
+    return run
+
+
+@pytest.mark.parametrize("run_dir_known", [False, True])
+def test_state_shows_epochs_and_curve(tmp_path, summary, run_dir_known):
+    from mh3._deps import read_rows
+    from mh3.agent.trace import Tracer
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    main = [call("run_experiment", card(), 0), call("show_state", {}, 1), call("finish", {"summary": "s"}, 2)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}),
+            logging_runner(0.82, str(tmp_path / "res"), run_dir_known), tries=2, tracer=tracer).run_track()
+    row = read_rows("B2", str(tmp_path / "res"))[0]
+    assert row["epochs"] == 148 and set(row["curve"]["loss_at"]) == {"25%", "50%", "75%", "end"}
+    state = tool_outputs(tracer, "Track B2.")[0]
+    assert '"epochs": 148' in state and '"loss_at"' in state
+
+
+def test_epochs_none_without_log(tmp_path, summary):
+    from mh3._deps import read_rows
+    make_v2(tmp_path, summary, script({"main": [[call("run_experiment", card(), 0)]], "critic": [go()]}),
+            fake_runner(0.82)).run_track()
+    row = read_rows("B2", str(tmp_path / "res"))[0]
+    assert row["epochs"] is None and row["curve"] is None
+
+
+def speed_table(folder, epochs, device=None):
+    from mh3.agent.training_facts import speed_key
+    from mh3.config import B0_CONFIG
+    (folder / "speed_table.json").write_text(json.dumps(
+        {"device": device or "Tesla V100-SXM2-32GB", "epochs_per_budget": {
+            speed_key(B0_CONFIG): epochs, speed_key({**B0_CONFIG, "crop": 256}): epochs * 3}}))
+
+
+def crop_card():
+    return {**card(), "changes": [{"key": "crop", "value": "256"}]}
+
+
+def test_expected_epochs_measured(tmp_path, summary):
+    from mh3.agent.trace import Tracer
+    speed_table(tmp_path, 148)  # next to the B0 summary, the platform's folder
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    main = [call("run_experiment", crop_card(), 0), call("finish", {"summary": "s"}, 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [go()]}), fake_runner(0.82),
+            tracer=tracer).run_track()
+    line = "expected epochs in the 8 minutes: 444 (B0: 148)"
+    critic = next(e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "critic")
+    assert line in critic and line in tool_outputs(tracer, '{\n "headline"')[0]
+
+
+def test_expected_epochs_not_measured(tmp_path, summary):
+    from mh3._deps import read_rows
+    from mh3.agent.trace import Tracer
+    tracer = Tracer(str(tmp_path / "t.txt"))
+    revise = [call("submit_review", {"verdict": "revise", "issues": ["no control"]})]
+    main = [call("run_experiment", crop_card(), 0), call("run_experiment", crop_card(), 1)]
+    make_v2(tmp_path, summary, script({"main": [main], "critic": [revise, go()]}), fake_runner(0.82),
+            tracer=tracer).run_track()
+    line = "expected epochs: not measured on this platform"
+    critic = [e["text"] for e in tracer.history if e["kind"] == "prompt" and e["role"] == "critic"]
+    assert len(critic) == 2 and all(line in c for c in critic)
+    assert line in tool_outputs(tracer, "The reviewer asked for a revision")[0]  # the agent sees it with the revise
+    assert line in tool_outputs(tracer, '{\n "headline"')[0]
+    assert read_rows("B2", str(tmp_path / "res"))[0]["expected_epochs"] is None
+
+
+def test_speed_table_of_another_gpu_is_not_used(tmp_path):
+    p = tmp_path / "b0.json"
+    p.write_text(json.dumps({**B0, "device": "Tesla V100-SXM2-32GB"}))
+    speed_table(tmp_path, 148, device="NVIDIA A100-SXM4-40GB")
+    loop = make_v2(tmp_path, str(p), script({}), fake_runner(0.82))
+    from mh3.config import B0_CONFIG
+    assert loop._epochs_line(B0_CONFIG) == "expected epochs: not measured on this platform"

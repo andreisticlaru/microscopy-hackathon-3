@@ -9,7 +9,8 @@ its own call limit and its own model from the Router (B2: one model for every ro
 and B3 differ only in the model per role.
 A per-track memory file (memory.py) holds the literature notes, analyses and decisions. It goes into every
 prompt and survives a crash. Context editing clears old tool output (paper text) from the main session once it
-grows past 60k tokens; the notes stay in memory. On-demand skills (skills/manifest.json) are pushed by code
+grows past 60k tokens; the notes stay in memory. Every run reports its epochs and training curve, and before a
+run code states the epochs the 8 minutes allow (the platform's speed table next to its B0 summary). On-demand skills (skills/manifest.json) are pushed by code
 with the run result when their trigger holds.
 Code enforces only the hard limits (requirements R4, R8, R9 and the team decisions):
   - at most TRIES training runs (a crash or a timeout counts),
@@ -32,11 +33,12 @@ from pydantic import BaseModel, Field
 
 from mh3._deps import append_row, read_rows
 from mh3.agent.card import Analysis, Critique, Findings, HypothesisCard, card_config, verdict
-from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_mean, best_kept, error_pattern,
-                            noise_band)
+from mh3.agent.loop import (B0_SUMMARY, BRIEFING, REPO, SKILLS, TRIES, _read, b0_device, b0_mean, best_kept,
+                            error_pattern, noise_band)
 from mh3.agent.memory import TrackMemory
 from mh3.agent.models import Router, UsageMeter, make_model
 from mh3.agent.skills_wiring import check_skills, due_skills, load_manifest
+from mh3.agent.training_facts import expected_epochs, load_speed_table, training_curve
 from mh3.config import B0_CONFIG, keep_change
 
 MAIN_CALLS = 80  # cost guard for one track (about 20 model turns per run), not a research limit
@@ -53,6 +55,7 @@ MAIN_MIDDLEWARE = [ContextEditingMiddleware(edits=[ClearToolUsesEdit(
     trigger=60000, keep=3, clear_tool_inputs=False, exclude_tools=["run_experiment", "show_state"])])]
 # the last message of an agent run that the call limit or the retry middleware ended
 LIMIT_TEXT, ERROR_TEXT = "Model call limits exceeded", "Model call failed after"
+SPEED_TABLE = "speed_table.json"  # scripts/speed_table.py, in the platform's folder next to its B0 summary
 
 KINDS = {"method": "This is a method question: it asks how a training setting or method behaves in general.",
          "error": "This is an error question: it starts from an error seen in a run.",
@@ -87,6 +90,7 @@ class AgentLoopV2:
         self.meter = UsageMeter()
         self.noise, self.b0 = noise_band(summary_path), b0_mean(summary_path)
         self.summary_path = summary_path
+        self.speed_table = self._load_speed_table(summary_path)
         self.system = _read(BRIEFING)
         self.skills_dir = skills_dir
         self.manifest = load_manifest(skills_dir)  # which skill goes to which role (skills/manifest.json)
@@ -274,7 +278,7 @@ class AgentLoopV2:
     def _analyst_content(self, row):
         """The analyst's message for one run: text only for now (Task 8 adds the error maps as images)."""
         facts = {k: row.get(k) for k in ("try", "change", "hypothesis", "status", "val", "decision",
-                                         "decision_reason", "verdict", "errors")}
+                                         "decision_reason", "verdict", "errors", "epochs", "expected_epochs", "curve")}
         return "\n\n".join([
             self._state(),
             f"Run {row['try']} to analyse, as computed by code:\n{json.dumps(facts, indent=1, default=str)}",
@@ -337,7 +341,8 @@ class AgentLoopV2:
         runs = [{"run": r["try"], "change": r.get("change"), "hypothesis": (r.get("card") or {}).get("hypothesis"),
                  "status": r.get("status"), "iou_martensite": (r.get("val") or {}).get("iou_martensite"),
                  "frac_mae_pp": (r.get("val") or {}).get("frac_mae_pp"), "decision": r.get("decision"),
-                 "verdict": (r.get("verdict") or {}).get("verdict")} for r in self.rows]
+                 "verdict": (r.get("verdict") or {}).get("verdict"), "epochs": r.get("epochs"),
+                 "loss_at": (r.get("curve") or {}).get("loss_at")} for r in self.rows]
         lit = str(self.lit.calls_left()) if self.lit is not None else "none (literature is off in this run)"
         due = due_skills(self.rows, self.tries, self.manifest)
         return "\n".join([
@@ -345,7 +350,8 @@ class AgentLoopV2:
             f"Current best configuration (a run changes this): {json.dumps(cfg)}",
             f"Its validation scores ({'best kept run' if best else 'B0 mean over seeds'}): {json.dumps(short)}",
             f"Seed noise band (2 x B0 std): {json.dumps({k: round(v, 4) for k, v in self.noise.items()})}",
-            f"Runs so far: {json.dumps(runs)}",
+            f"Runs so far (epochs: trained in the 8 minutes; loss_at: training loss at 25, 50 and 75 % of the "
+            f"time and at the end): {json.dumps(runs)}",
             f"Literature calls left before the next run: {lit}",
             f"On-demand skills that apply now: {', '.join(due) if due else 'none'}.",
             self.memory.text(),
@@ -408,11 +414,11 @@ class AgentLoopV2:
                             "quotes that code has checked. Only these passages can be cited in a card."))
         return tools
 
-    def _critique(self, card):
+    def _critique(self, card, epochs_line):
         holder = {}
         tool = self._submit_tool("submit_review", Critique, holder, "Submit your review of the proposed run.")
         _, error = self._sub_run("critic", "critic", [tool], f"{self._state()}\n\nProposed run (author not shown):\n"
-                                                             f"{card.model_dump_json(indent=1)}")
+                                                             f"{card.model_dump_json(indent=1)}\n{epochs_line}")
         if "obj" in holder:
             self.router.succeeded("critic")
         else:
@@ -452,17 +458,20 @@ class AgentLoopV2:
             return self._reject(problems)
         self.emit("check", tool="submit_card", ok=True, problems=[])
         self.emit("card", card=card.model_dump())
+        epochs_line = self._epochs_line(config)  # C1: what the 8 minutes allow for this architecture and crop
 
         self.emit("step", step="critic")
-        critique = self._critique(card)
+        critique = self._critique(card, epochs_line)
         self.emit("critique", critique=critique.model_dump() if critique else None)
         # a failed reviewer call is recorded, never read as approval; check_track.py flags the run
         self.critiques.append(critique.model_dump() if critique else {"verdict": "critic_failed", "issues": []})
         if critique and critique.verdict == "revise" and not self.revised:
             self.revised = True  # one revision per run; after that the run goes ahead
-            return "The reviewer asked for a revision (no run used):\n- " + "\n- ".join(critique.issues)
+            return ("The reviewer asked for a revision (no run used):\n- " + "\n- ".join(critique.issues)
+                    + f"\nFor this card, {epochs_line}")
 
         row = self._train(len(self.rows) + 1, card, change, config, citations, ref, best)
+        row["expected_epochs"] = expected_epochs(config, self.speed_table)
         self.rows.append(row)
         append_row(self.track, row, self.results_dir)  # append, so a crash never loses earlier runs
         # after the logbook row: a crash in between leaves no decision for a run the rerun will repeat
@@ -475,10 +484,37 @@ class AgentLoopV2:
         if self.lit is not None and len(self.rows) < self.tries:
             self.lit.start_try(len(self.rows) + 1)  # a fresh 4 literature calls before the next run
         self.emit("step", step="propose")
-        out = {"headline": self._headline(row, ref, best)}
-        out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors")})
+        out = {"headline": self._headline(row, ref, best), "before_the_run": epochs_line}
+        out.update({k: row.get(k) for k in ("status", "decision", "decision_reason", "verdict", "errors", "epochs",
+                                            "curve")})
         out.update(scores=row["val"], runs_left=self.tries - len(self.rows))
         return json.dumps(out, indent=1, default=str) + self._due_skill_text()
+
+    # ------------------------------------------------------------------ training facts (C1)
+
+    @staticmethod
+    def _load_speed_table(summary_path):
+        """The speed table next to the B0 summary, or None when it is missing or from another GPU than B0."""
+        table = load_speed_table(os.path.join(os.path.dirname(os.path.abspath(summary_path)), SPEED_TABLE))
+        b0 = b0_device(summary_path)
+        if table and b0 and table.get("device") and table["device"] != b0:
+            return None
+        return table
+
+    def _epochs_line(self, config):
+        if self.speed_table is None:
+            return "expected epochs: not measured on this platform"
+        n = expected_epochs(config, self.speed_table)
+        m = expected_epochs(B0_CONFIG, self.speed_table)
+        return (f"expected epochs in the 8 minutes: {n if n is not None else 'not measured for this combination'} "
+                f"(B0: {m if m is not None else 'not measured'})")
+
+    def _run_dir(self, res):
+        """Where the runner left the run: its own run_dir, else <results_dir>/runs/<run_id>."""
+        if getattr(res, "run_dir", ""):
+            return res.run_dir
+        root = self.results_dir or os.environ.get("MH3_RESULTS", os.path.join(REPO, "results"))
+        return os.path.join(root, "runs", res.run_id)
 
     # ------------------------------------------------------------------ heat guard (GPU below MH3_MAX_GPU_C)
 
@@ -568,10 +604,13 @@ class AgentLoopV2:
             stop.set()
             self._last_run_end = time.time()
         val = {k: v for k, v in (res.val or {}).items() if k != "per_image"} if res.val else None
-        self.emit("train_end", status=res.status, run_id=res.run_id, gpu_seconds=res.gpu_seconds, val=val, error=res.error)
+        curve = training_curve(self._run_dir(res)) if res.run_id else None
+        self.emit("train_end", status=res.status, run_id=res.run_id, gpu_seconds=res.gpu_seconds, val=val, error=res.error,
+                  curve=curve)
         row = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "track": self.track, "try": t, "seed": 0, "loop": "v2",
                "actor": f"agent-{self.track}", "human_minutes": 0, "run_id": res.run_id, "status": res.status,
                "val": val, "gpu_seconds": res.gpu_seconds, "change": change, "config": config,
+               "epochs": curve["epochs"] if curve else None, "curve": curve,
                "card": card.model_dump(), "hypothesis": card.hypothesis, "sources": sources, "citations": citations,
                "critique": self.critiques, "rejected_cards": self.rejected,
                "analyses": self.analyses}  # the analyst's answers on earlier runs, made while this run was planned
