@@ -1,6 +1,6 @@
 # The 2-page summary
 
-[`summary-2-pages.pdf`](summary-2-pages.pdf) (source: `summary-2-pages.html`) is kept as it was prepared for the hand-in, in the night to 18 Dec.
+[`summary-2-pages.pdf`](summary-2-pages.pdf) (source: `summary-2-pages.html`; Word version with the same text: [`summary-2-pages-final.docx`](summary-2-pages-final.docx)) is kept as it was prepared for the hand-in, in the night to 18 Dec.
 
 **It is older than our final results.** It says the runs of harness v3.0.0 did not fit before the deadline. They ran later that day: [results/final](../../results/final/README.md).
 
