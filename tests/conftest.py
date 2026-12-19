@@ -7,6 +7,8 @@ import pytest
 from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src"))
+# The runner waits for a free GPU; on a desktop some program always holds it, and the tests train on the CPU anyway.
+os.environ.setdefault("MH3_GPU_WAIT_S", "0")
 
 
 @pytest.fixture
