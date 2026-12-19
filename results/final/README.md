@@ -32,10 +32,12 @@ B0 is the mean ± std of 3 seeds. The other columns are the last kept configurat
 | researcher time during the run (min) | 0 | 0 | 0 |
 | GPU time (h) | 0.53 | 0.53 | 0.53 |
 | total run time (h) | 0.76 | 0.74 | 0.70 |
-| LLM calls (errors) | 34 (0) | 41 (0) | 47 (0) |
+| LLM calls in the logbook (errors) | 34 (0) | 41 (0) | 47 (0) |
 | tokens in / out | 549,991 / 20,523 | 607,939 / 24,325 | 706,481 / 27,259 |
 | LLM time (s) | 225 | 226 | 247 |
-| LLM cost (USD) | $2.61 | $2.06 | $2.36 |
+| LLM cost in the logbook (USD) | $2.61 | $2.06 | $2.36 |
+| closing calls after try 4, in no logbook row | 2, $0.33 | 2, $0.36 | 2, $0.38 |
+| **LLM cost of the whole run (USD)** | **$2.94** | **$2.43** | **$2.73** |
 | calls per model | opus-5-5 34 | sonnet-5-5 28, opus-5-5 11, haiku-5-5 2 | sonnet-5-5 33, opus-5-5 12, haiku-5-5 2 |
 | literature, research phase: searches / reads | 3 / 5 | 1 / 1 | 1 / 1 |
 | literature, during tries: searches / reads | 1 / 2 | 2 / 2 | 3 / 3 |

@@ -51,18 +51,18 @@
   <path class="g" d="M405 845H455"/><path class="g" d="M789 845H839"/><path class="g" d="M1173 845H1223"/><path class="g" d="M1557 845H1607"/><path class="g" d="M1941 845H1991"/>
 
   <path class="g" d="M1008 940V1003H715V944"/><text class="s" x="861" y="992">No valid card</text>
-  <path class="g" d="M1392 940V1068H630V944"/><text class="s" x="1180" y="1057">Revise: once per try, uses no run</text>
+  <path class="g" d="M1392 940V1068H630V944"/><text class="s" x="1011" y="1102">First "revise" of a try: back once, no run used. After that the picked card runs.</text>
 
   <path class="g" d="M2160 940V997"/>
   <rect class="llm" x="1995" y="1000" width="330" height="180" rx="14"/>
-  <text class="h2" x="2160" y="1047">Analyst</text><text class="s" x="2160" y="1089">Error maps of the worst</text><text class="s" x="2160" y="1122">fields, likely causes</text><text class="m" x="2160" y="1163">B3: Haiku 5.5</text>
+  <text class="h2" x="2160" y="1047">Analyst</text><text class="s" x="2160" y="1089">Error maps of 3 worst</text><text class="s" x="2160" y="1122">fields, when asked</text><text class="m" x="2160" y="1163">B3: Haiku 5.5</text>
 
-  <path class="b" d="M2090 1180V1245H540V944"/><text class="t bl" x="1315" y="1232">Next try: plan from what the errors show</text>
-  <path class="b" d="M2230 1180V1330H240V944"/><text class="t bl" x="1235" y="1317">New literature question, at most 4 calls per try</text>
+  <path class="b" d="M2090 1180V1245H540V944"/><text class="t bl" x="1315" y="1232">Next try: plan from the scores, and from the errors if the analyst was asked</text>
+  <path class="b" d="M2230 1180V1330H240V944"/><text class="t bl" x="1235" y="1317">New literature question, at most 4 calls between two runs</text>
 
   <rect class="code" x="75" y="1375" width="2250" height="110" rx="14"/>
   <text class="h2" x="1200" y="1420">Track memory and logbook</text>
-  <text class="s" x="1200" y="1462">Quotes, reviews, decisions and analyses are written as they happen. The memory goes into every agent's prompt.</text>
+  <text class="s" x="1200" y="1462">Quotes, reviews, decisions and analyses are written as they happen. Each sub-agent gets the memory on every call, the main agent at its start.</text>
 
   <path class="g" d="M800 1515V1562"/><text class="s" x="1120" y="1549" >After 4 tries, or when the agent stops</text>
   <rect class="io" x="40" y="1565" width="1520" height="130" rx="18"/>

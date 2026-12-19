@@ -13,6 +13,8 @@ Made by `scripts/final_results.py`. Martensite IoU on the 20 validation images o
 | a100-B3-r1 | B3 | v3.0.0 | Colab A100 (agent on a laptop) | 2026-12-18, 07:06–07:37 (Vienna) | 0.8080 (0.8032–0.8116) | 0.8135 | +0.0054 | +0.0019 | 0.8135 | crop 256 | 1.28 | 41 | $2.06 |
 | a100-B3-r2 | B3 | v3.0.0 | Colab A100 (agent on a laptop) | 2026-12-18, 22:58–23:29 (Vienna) | 0.8080 (0.8032–0.8116) | 0.8165 | +0.0085 | +0.0049 | 0.8165 | crop 256 + postprocess closing + lr 0.001 | 1.24 | 47 | $2.36 |
 
+LLM calls and cost are the logbook's. Each v3.0.0 run made 2 more calls after its last try ($0.33 to $0.38, see section 2 of [`README.md`](README.md)).
+
 ## Did the agents improve the model?
 
 **Probably, by a small amount (+0.007 martensite IoU on the two seeds the agent never saw), but it is not proven.** The number a metallurgist reads, the martensite area fraction, did not get measurably better.

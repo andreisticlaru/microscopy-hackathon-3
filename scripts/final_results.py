@@ -8,6 +8,7 @@ Validation scores only: the one test scoring (scripts/final_test.py, make_result
 """
 
 import argparse
+import glob
 import json
 import os
 from collections import Counter
@@ -78,6 +79,20 @@ def seed_table(sc):
             line(f"**mean of the {sc['unseen']} unseen seeds**", m["B0"], m["kept"])]
 
 
+def closing_calls(results, track):
+    """The main agent's LLM calls after the last try (finish and its last line). The logbook has no row for them."""
+    trace, = glob.glob(os.path.join(results, "agent_traces", f"{track}-*.txt"))
+    calls = []
+    for line in open(trace, encoding="utf-8"):
+        kind, _, rest = line[9:].partition(" ")
+        if kind == "try_end":
+            calls = []
+        elif kind == "llm_end":
+            calls.append(json.loads(rest))
+    tok = {k: sum(c[k] for c in calls) for k in ("tokens_in", "tokens_out")}
+    return {"calls": len(calls), **tok, "cost_usd": (tok["tokens_in"] * 4 + tok["tokens_out"] * 20) / 1e6}  # Opus 5.5 prices
+
+
 def literature(results, track):
     """Counts from the literature call log; try 0 is the research phase before try 1."""
     calls = read_jsonl(os.path.join(results, "literature", f"{track}.jsonl"))
@@ -100,7 +115,7 @@ def main(argv=None):
     b0 = json.load(open(os.path.join(a.results, "b0_summary.json"), encoding="utf-8"))
     where = {"B2": (a.results, "B2"), "B3 run 1": (a.results, "B3"), "B3 run 2": (a.results + "_b3_run2", "B3")}
     logs = {n: read_jsonl(os.path.join(d, "logbook", f"{t}.jsonl")) for n, (d, t) in where.items()}
-    tracks = {n: {**track_summary(logs[n]), "literature": literature(d, t)} for n, (d, t) in where.items()}
+    tracks = {n: {**track_summary(logs[n]), "literature": literature(d, t), "closing_calls": closing_calls(d, t)} for n, (d, t) in where.items()}
     ref = b0["iou_martensite"]["mean"]
     assert all(v["best_val"] for v in tracks.values()), "a track kept no change"
     sc = seed_check(a.results, tracks["B3 run 2"]["best_val"])
@@ -129,10 +144,12 @@ def main(argv=None):
             ("researcher time during the run (min)", lambda v: f"{v['human_minutes']}"),
             ("GPU time (h)", lambda v: f"{v['gpu_hours']:.2f}"),
             ("total run time (h)", lambda v: f"{v['wall_hours']:.2f}"),
-            ("LLM calls (errors)", lambda v: f"{v['llm_calls']} ({v['llm_errors']})"),
+            ("LLM calls in the logbook (errors)", lambda v: f"{v['llm_calls']} ({v['llm_errors']})"),
             ("tokens in / out", lambda v: f"{v['tokens_in']:,} / {v['tokens_out']:,}"),
             ("LLM time (s)", lambda v: f"{v['llm_seconds']:.0f}"),
-            ("LLM cost (USD)", lambda v: f"${v['cost_usd']:.2f}"),
+            ("LLM cost in the logbook (USD)", lambda v: f"${v['cost_usd']:.2f}"),
+            ("closing calls after try 4, in no logbook row", lambda v: "{calls}, ${cost_usd:.2f}".format(**v["closing_calls"])),
+            ("**LLM cost of the whole run (USD)**", lambda v: f"**${v['cost_usd'] + v['closing_calls']['cost_usd']:.2f}**"),
             ("calls per model", lambda v: ", ".join(f"{m.replace('claude-', '')} {n}" for m, n in v["calls_by_model"].items())),
             ("literature, research phase: searches / reads", lambda v: "{searches} / {reads}".format(**v["literature"]["research_phase"])),
             ("literature, during tries: searches / reads", lambda v: "{searches} / {reads}".format(**v["literature"]["tries"])),
@@ -219,6 +236,8 @@ def all_runs(out, sc):
             f"{r['try']} {fmt(r['change'])} {r['val']['iou_martensite']:.4f} {'**kept**' if r['decision'] == 'keep' else 'reverted'}" for r in rows))
     deltas = [f"{r['kept']['iou_martensite'] - r['B0']['iou_martensite']:+.4f} (seed {r['seed']})"
               for r in sc["rows"] if not r["picked_on_this_seed"]]
+    L += ["", "LLM calls and cost are the logbook's. Each v3.0.0 run made 2 more calls after its last try ($0.33 to $0.38, see section 2 of "
+          "[`README.md`](README.md))."]
     L += ["", "## Did the agents improve the model?", "",
           "**Probably, by a small amount (+0.007 martensite IoU on the two seeds the agent never saw), but it is not proven.** The number a metallurgist reads, "
           "the martensite area fraction, did not get measurably better.", "",

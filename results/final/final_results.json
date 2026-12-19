@@ -147,6 +147,12 @@
         "reads": 2
       },
       "evidence_records": 5
+    },
+    "closing_calls": {
+      "calls": 2,
+      "tokens_in": 76517,
+      "tokens_out": 1114,
+      "cost_usd": 0.328348
     }
   },
   "B3 run 1": {
@@ -214,6 +220,12 @@
         "reads": 2
       },
       "evidence_records": 12
+    },
+    "closing_calls": {
+      "calls": 2,
+      "tokens_in": 86284,
+      "tokens_out": 976,
+      "cost_usd": 0.364656
     }
   },
   "B3 run 2": {
@@ -281,6 +293,12 @@
         "reads": 3
       },
       "evidence_records": 11
+    },
+    "closing_calls": {
+      "calls": 2,
+      "tokens_in": 88512,
+      "tokens_out": 1188,
+      "cost_usd": 0.377808
     }
   },
   "seed_check_B3_run_2": {

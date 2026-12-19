@@ -87,7 +87,7 @@ Read from the traces and logbooks in `results/colab_a100/` (B2, B3 run 1) and `r
 | `analyse_run` calls in 4 tries | 1, after try 1 | 1, after try 1 | 1, after try 1 |
 | `choose_model` calls | not available | 0 | 0 |
 | `show_state` and `inspect_errors` calls | 0 | 0 | 0 |
-| largest main agent prompt (tokens) | 33,803 | 39,196 | 39,465 |
+| largest main agent prompt (tokens) | 38,760 | 43,554 | 44,812 |
 
 What this means:
 
@@ -101,6 +101,7 @@ What this means:
 
 ## 7. Known weak points
 
+- The logbook misses the main agent's last 2 calls of each run, because they come after the last row. The cost table in [results/final](../results/final/README.md) adds them from the traces.
 - One seed per try. The keep threshold (0.005) is close to the seed spread on the A100 (std 0.0043), so a kept change can be luck. One kept configuration was checked on other seeds: [seed check](../results/final/README.md).
 - The agent picks on the same 20 images it is scored on.
 - Quotes are checked for exact wording, not for whether they support the claim.
