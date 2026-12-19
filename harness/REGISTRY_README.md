@@ -18,7 +18,7 @@ An **agent** is a version plus a model tuple: `B2@v1.2.x` (Opus 5.5 for every ro
 
 v3.0.0 (`loop: v2`) is a major step: one main agent session per track, researcher, analyst and critic as sub-agents, a track memory, a research phase before try 1 and 2 to 3 cards per try. Every change with its decision letter is in `versions/v3.0.0/changes-from-v1.2.1.json`. Its scores are in `results/final/`.
 
-Not versions (never ran on the real data with a key): v0.1 skeleton, v1.0 LangChain loop, v1.1 (PR #47, dry runs only), v2.0 free single agent (loop_v2.py as it was before v3.0.0).
+Not versions (never ran on the real data with a key): v0.1 skeleton, v1.0 LangChain loop, v1.1 (PR #47, dry runs only), v2.0 free single agent (loop_v2.py as it was before v3.0.0), v1.3 (became part of v3.0.0). Their code is in `harness/older-versions/`.
 
 ## Files
 

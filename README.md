@@ -113,7 +113,7 @@ pytest -q                                                                  # tes
 | [`scripts/`](scripts/) | everything you start from the command line |
 | [`results/`](results/README.md) | all scores, logbooks and agent traces; start with `final/` |
 | [`docs/`](docs/) | [agent loop](docs/agent-loop.md), [harness reference](docs/harness-v3.md), [project report](docs/project-report.md), [2-page summary](docs/summary/README.md), analysis of the first runs |
-| [`harness/`](harness/README.md) | every harness version with its exact prompts, and a dashboard of the 17 Dec runs |
+| [`harness/`](harness/README.md) | [every harness version](harness/older-versions/README.md) from v0.1 to v3.0.0, and a dashboard of the 17 Dec runs |
 | [`data/`](data/) | the train/validation/test split and three sample images |
 | [`notebooks/`](notebooks/README.md) | the demo and the Colab worker |
 | [`figures/`](figures/), [`tests/`](tests/), [`topic/`](topic/README.md) | figures, tests, the challenge text and the dataset paper |
