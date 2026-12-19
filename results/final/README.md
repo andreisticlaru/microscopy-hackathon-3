@@ -1,6 +1,6 @@
 # Final results: B0, B2, B3 (harness v3.0.0, NVIDIA A100-SXM4-40GB)
 
-Made by `scripts/final_results.py` from `results/colab_a100/` (B0 summary, B2/B3 logbooks). All scores are on the **20 validation images** of `data/splits/split_v2.json`; the one test scoring was not run. Same GPU for all three tracks, 8 minutes of training per run. No B1 (no time). Numbers in `final_results.json`. Earlier runs (v1.2.0 on Colab L4, v1.2.1 on the hub V100) next to these: [`all_runs.md`](all_runs.md).
+Made by `scripts/final_results.py` from `results/colab_a100/` (B0 summary, B2/B3 logbooks). All scores are on the **20 validation images** of `data/splits/split_v2.json`; the one test scoring was not run. Same GPU for all three tracks, 8 minutes of training per run. The agent runs and the seed check were made on 18 and 19 Dec, after the hand-in deadline. No B1 (no time). Numbers in `final_results.json`. Earlier runs (v1.2.0 on Colab L4, v1.2.1 on the hub V100) next to these: [`all_runs.md`](all_runs.md).
 
 ## 1. Accuracy (validation, 20 images)
 
@@ -41,7 +41,7 @@ B0 is the mean ± std of 3 seeds. The other columns are the last kept configurat
 | literature, during tries: searches / reads | 1 / 2 | 2 / 2 | 3 / 3 |
 | evidence records (quotes checked against the paper) | 5 | 12 | 11 |
 
-B0: 3 runs × 8 min on the same GPU, no LLM. Setup effort (building the harness and tools) was not timed and is reported separately in the summary.
+B0: 3 runs × 8 min on the same GPU, no LLM. Setup effort (building the harness and tools) was not timed.
 
 ## 3a. B2: every try
 
@@ -74,12 +74,28 @@ B3 run 1, model per role: researcher: claude-sonnet-5-5 ×12, main: claude-opus-
 
 B3 run 2, model per role: researcher: claude-sonnet-5-5 ×17, main: claude-opus-5-5 ×12, critic: claude-sonnet-5-5 ×16, analyst: claude-haiku-5-5 ×2
 
-## 4. How to read this
+## 4. Seed check: is the gain still there on other seeds?
 
-- B0 seed std on this GPU is 0.0043; the harness's noise band for a single run is about 2× that. All three kept gains are inside it, so they are **not proven**; the agents say so in their final notes.
+Every agent try uses seed 0, so an agent could keep a change that is only lucky on that seed. After the runs we trained the kept configuration of **B3 run 2** again on seeds 1 and 2, same A100 type, same 8 minutes, and compared it with the B0 runs of the same seeds (`scripts/seed_check.py`, records in `results/colab_a100_seed_check/`).
+
+| seed | B0 | kept configuration | Δ IoU martensite | fraction MAE, B0 → kept (pp) |
+|---|---|---|---|---|
+| 0 (the agent picked on this one, not counted) | 0.8116 | 0.8165 | +0.0049 | 1.49 → 1.24 |
+| 1 | 0.8093 | 0.8106 | +0.0013 | 1.44 → 1.31 |
+| 2 | 0.8032 | 0.8166 | +0.0134 | 1.37 → 1.67 |
+| **mean of the 2 unseen seeds** | 0.8062 | 0.8136 | +0.0074 | 1.40 → 1.49 |
+
+- Better than B0 on 2 of 2 unseen seeds, so the gain is **probably real, but small and not proven**. Two seeds are too few, and most of the mean comes from seed 2, where B0 was weak.
+- The martensite fraction error did **not** improve: it is the same within the spread.
+- The 20 images are the ones the agent selected on, so the numbers still lean in its favour.
+- Only this one configuration was checked. The kept configurations of B2 and B3 run 1 have one seed each.
+
+## 5. How to read this
+
+- B0 seed std on this GPU is 0.0043; the harness's noise band for a single run is about 2× that. All three kept gains on seed 0 are inside it, so a single run proves nothing; the agents say so in their final notes.
 - Keep rule (`keep_change()` in `src/mh3/config.py`): +0.005 martensite IoU over the B0 mean (first kept) or the best kept try, fraction MAE at most 0.5 pp worse. B2 try 4 (lr 1e-3 on top of try 3) has the highest IoU observed, 0.8176, but gained only +0.0019 over kept try 3, so it was reverted as the rule says.
 - All three runs, with separate memories, ended with crop 256 in the kept configuration.
 - Whether the agents improved the model at all: see "Did the agents improve the model?" in [`all_runs.md`](all_runs.md).
-- Scores from other GPUs (V100 hub, L4) are not comparable to these; see `docs/submission-data.md`.
+- Scores from other GPUs (V100 hub, L4) are not comparable to these; each is shown against its own B0 in [`all_runs.md`](all_runs.md).
 - Raw records: `logbook/`, `agent_traces/`, `agent_memory/`, `literature/` and `runs/` in `results/colab_a100/` (B2, B3 run 1) and `results/colab_a100_b3_run2/` (B3 run 2).
 - `error_maps/`: error maps of the kept tries of B2 and B3 run 1 for the hardest field (85) and a typical one (101). All 20 maps per run are in the run folders locally (gitignored).

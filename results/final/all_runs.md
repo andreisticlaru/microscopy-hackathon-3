@@ -15,23 +15,24 @@ Made by `scripts/final_results.py`. Martensite IoU on the 20 validation images o
 
 ## Did the agents improve the model?
 
-**Probably, by a small amount, but it is not proven.**
+**Probably, by a small amount (+0.007 martensite IoU on the two seeds the agent never saw), but it is not proven.** The number a metallurgist reads, the martensite area fraction, did not get measurably better.
 
 For:
 
 - 7 of 8 runs kept a change, and each kept score is above the best of the 3 B0 seeds of its GPU.
 - On the L4, two runs kept the same setting (scale aug. + lr 0.001) at +0.023 and +0.027. B0 there spans only 0.012.
 - On the A100, all three runs ended with crop 256 in the kept configuration.
+- The kept configuration of a100-B3-r2 also beat B0 on the two seeds the agent never saw: +0.0013 (seed 1) and +0.0134 (seed 2) (see "Seed check" in [`README.md`](README.md)).
 
 Against:
 
-- Every agent try uses seed 0. No kept configuration was trained with other seeds.
+- Every agent try uses seed 0, and only one of the 7 kept configurations was trained on other seeds, with 2 of them.
 - The agent picks from 4 tries on the same 20 validation images it is scored on, so the kept score is biased upwards. The 7 test images were never scored.
-- On the A100 the kept gains (+0.005 to +0.009) are inside the noise band of 0.0087.
+- On the A100 the kept gains on seed 0 (+0.005 to +0.009) are inside the noise band of 0.0087.
 - The winning setting changes with the GPU. lr 0.001 helped on the L4 and did not help B0 on the V100 (+0.0021, reverted). Crop 256 was rejected on the L4. A faster GPU trains more epochs in the 8 minutes, so part of the gain may be a better fit to the time limit, not a better model.
 - There is no random-search control: 4 random menu picks with the same keep rule might do as well.
 
-What would settle it: the kept configuration and B0 with the same 3 or more new seeds, then one scoring on the test images.
+What would settle it: more new seeds for the kept configurations and B0, a random-search control with the same budget, then one scoring on the test images.
 
 ## Every try
 
@@ -50,6 +51,6 @@ Try number, change in that try (on top of what was kept), martensite IoU, decisi
 
 - **v1.2.0** (commit 27d829f): fixed pipeline (`loop.py`), one change per try. Run on Colab L4 on 17 Dec.
 - **v1.2.1** (commit 3923a17): v1.2.0 plus two logging fixes. The official hub run, 17 Dec.
-- **v3.0.0** (branch feat/t5-t7-harness-v1-3): loop v2 with one main agent session, researcher, analyst and critic as sub-agents, track memory, a research phase (12 literature calls) and 2–3 cards per try. Run on 18 Dec; the agent ran on a laptop and trained on a Colab A100, not on the hub V100 as first planned. B3 ran twice that day. See `docs/harness-v3.md`.
+- **v3.0.0** (the current code): loop v2 with one main agent session, researcher, analyst and critic as sub-agents, track memory, a research phase (12 literature calls) and 2–3 cards per try. Run on 18 Dec; the agent ran on a laptop and trained on a Colab A100, not on the hub V100 as first planned. B3 ran twice that day. See `docs/agent-loop.md`.
 
 Sources: `harness/registry/runs/<run>/logbook.jsonl` (v1.2 runs), `results/colab_a100/logbook/` and `results/colab_a100_b3_run2/logbook/` (v3.0.0 runs), B0 rows from `harness/registry/runs/{hub,colab}-B0/` and `results/colab_a100/b0_rows.jsonl`.

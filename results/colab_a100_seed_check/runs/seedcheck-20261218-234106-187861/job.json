@@ -1,0 +1,16 @@
+{
+  "run_id": "seedcheck-20261218-234106-187861",
+  "track": "seedcheck",
+  "seed": 2,
+  "actor": "seed_check",
+  "idea": "seed check of the kept B3 configuration",
+  "sources": [],
+  "split": "val",
+  "split_path": "/content/microscopy-hackathon-3/data/splits/split_v2.json",
+  "budget_s": 480,
+  "max_epochs": null,
+  "timeout_s": 900,
+  "pretrained": true,
+  "device": null,
+  "created": "2026-12-18T23:41:06"
+}
