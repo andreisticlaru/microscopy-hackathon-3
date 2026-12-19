@@ -42,14 +42,13 @@ VERSIONS = {
         "title": "v1.2.0 plus two logging fixes; the official hub run",
         "pinning": "Hub checkout verified with git log on the hub before the run (3923a17).",
     },
-    # Registered before its first run, so its configuration is on record for the comparison run.
-    # commit None: built from the working tree. Set the commit the hub checks out, then rerun --register.
+    # Registered before its first run. Its runs stay in results/, they are not copied into the registry.
     "v3.0.0": {
-        "commit": None, "branch": "feat/t5-t7-harness-v1-3", "loop": "v2", "base": "v1.2.1",
-        "status": "registered, runs pending (comparison run on the hub V100)",
+        "commit": "9265960", "branch": "feat/t5-t7-harness-v1-3", "loop": "v2", "base": "v1.2.1",
+        "status": "registered; ran on 18 Dec on a Colab A100, runs in results/colab_a100 and results/colab_a100_b3_run2",
         "title": "Loop v2: one main agent session per track, researcher, analyst and critic as sub-agents, "
                  "track memory, research phase, 2-3 cards per try, T7 skills",
-        "pinning": "No run yet. The comparison run against v1.2.1 on the hub V100 (seed 0, 4 tries, 8 min) is next.",
+        "pinning": "The commit that added --remote, made just before the first v3 run (B2, 18 Dec 06:06 Vienna). src/mh3/agent did not change until after B3 run 2.",
     },
 }
 PENDING = {k for k, v in VERSIONS.items() if v.get("status", "").startswith("registered")}
@@ -64,7 +63,7 @@ CHANGES = {  # v1.2.1 vs v1.2.0, by category; read from `git diff 27d829f 3923a1
          "changes_behaviour": False},
     ],
 }
-# v3.0.0 vs v1.2.1: one entry per decision letter of docs/superpowers/plans/2026-12-18-harness-v3.md
+# v3.0.0 vs v1.2.1: one entry per decision letter of .claude/plans/2026-12-18-harness-v3.md
 with open(os.path.join(HERE, "changes-v3.0.0.json"), encoding="utf-8") as _fh:
     CHANGES["v3.0.0"] = json.load(_fh)
 # Agent = (harness version, model per role). B2 and B3 are the two model tuples.

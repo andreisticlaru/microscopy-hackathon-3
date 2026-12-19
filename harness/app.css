@@ -1,4 +1,4 @@
-/* Harness dashboard styles. Tokens and components from the mocks (figures/mocks/harness), which copy the agent console. */
+/* Harness dashboard styles. Tokens and components from the mocks, which copy the agent console. */
 :root{
   --bg:#07080a; --panel:#0d0f12; --panel-2:#111418; --line:#1c2026; --line-2:#262b33;
   --fg:#e8eaed; --muted:#8b929c; --dim:#5b626c;

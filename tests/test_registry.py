@@ -1,4 +1,4 @@
-"""The version registry (harness/registry/) records harness v3.0.0 before its first run. Offline, reads files only."""
+"""The version registry (harness/registry/) records harness v3.0.0. Offline, reads files only."""
 
 import json
 import re
@@ -7,7 +7,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[1]
 REG = REPO / "harness" / "registry"
 V3 = REG / "versions" / "v3.0.0"
-PLAN = REPO / "docs" / "superpowers" / "plans" / "2026-12-18-harness-v3.md"
+PLAN = REPO / ".claude" / "plans" / "2026-12-18-harness-v3.md"
 
 
 def plan_letters():
@@ -45,9 +45,9 @@ def test_changes_name_every_decision_letter_once():
     assert all(c["category"] in kinds and c["what"] and c["tasks"] and c["files"] for c in changes)
 
 
-def test_index_lists_v3_with_runs_pending():
+def test_index_lists_v3_and_says_where_its_runs_are():
     index = json.loads((REG / "index.json").read_text(encoding="utf-8"))
     assert index["versions"]["v3.0.0"]["dir"] == "versions/v3.0.0"
-    assert index["versions"]["v3.0.0"]["status"].startswith("registered, runs pending")
+    assert index["versions"]["v3.0.0"]["status"].startswith("registered") and "results/colab_a100" in index["versions"]["v3.0.0"]["status"]
     assert {a["id"] for a in index["agents"] if a["version"] == "v3.0.0"} == {"B2@v3.0.0", "B3@v3.0.0"}
     assert '"v3.0.0":{"config"' in (REG / "bundle.js").read_text(encoding="utf-8")

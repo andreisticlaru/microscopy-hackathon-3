@@ -69,6 +69,8 @@ def main():
     ap.add_argument("--max-gpu-c", type=float, default=0,
                     help="v2: GPU temperature limit, e.g. 68; 0 = off (a pause uses up the 8-minute training budget)")
     ap.add_argument("--lit-calls", type=int, default=4, help="literature calls per try (team decision: 4)")
+    ap.add_argument("--remote", action="store_true",
+                    help="train on the remote worker (Colab; needs MH3_REMOTE_GPU and MH3_REMOTE_TOKEN), the agent stays here")
     ap.add_argument("--fake-run", action="store_true", help="fake training scores, no GPU")
     ap.add_argument("--no-literature", action="store_true", help="run without Nick's literature tool")
     ap.add_argument("--b2-model", default=None, help="override the single B2 model (decision D3)")
@@ -81,7 +83,17 @@ def main():
         ap.error(f"--b0-summary {a.b0_summary} does not exist (make it with scripts/summarize_track.py)")
 
     load_env_file()  # MH3_ENV_FILE, then ./.env; never printed
-    device = train_device(a.fake_run)
+    if a.remote and a.fake_run:
+        ap.error("--remote and --fake-run exclude each other")
+    if a.remote:
+        from mh3.remote import remote_health, remote_runner
+        health = remote_health()  # raises if the worker can't be reached: no try is used up
+        if health.get("busy"):
+            ap.error("the remote worker is busy: one GPU job at a time")
+        device = health["gpu"]
+        print(f"training on the remote worker: {device}", file=sys.stderr)
+    else:
+        device = train_device(a.fake_run)
     if b0_device(a.b0_summary) is None:
         print("B0 summary has no device: platform not checked", file=sys.stderr)
     check_platform(a.b0_summary, device)  # before the loop: a wrong reference must not cost a single try
@@ -95,7 +107,7 @@ def main():
     tracer = Tracer(os.path.join(a.results_dir or os.environ.get("MH3_RESULTS", "results"), "agent_traces",
                                  f"{a.track}-{time.strftime('%Y%m%d-%H%M%S')}.txt"))
     tracer.emit("platform", b0_summary=a.b0_summary, b0_device=b0_device(a.b0_summary), train_device=device)
-    loop = (AgentLoopV2 if a.loop == "v2" else AgentLoop)(a.track, lit=lit, runner=fake_runner if a.fake_run else None, tries=a.tries,
+    loop = (AgentLoopV2 if a.loop == "v2" else AgentLoop)(a.track, lit=lit, runner=fake_runner if a.fake_run else (remote_runner if a.remote else None), tries=a.tries,
                      b2_model=a.b2_model, results_dir=a.results_dir, summary_path=a.b0_summary,
                      skills_dir=a.skills_dir, tracer=tracer,
                      **({"cooldown_s": a.cooldown, "max_gpu_c": a.max_gpu_c} if a.loop == "v2" else {}))

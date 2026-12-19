@@ -1,14 +1,14 @@
 {
  "id": "v3.0.0",
- "commit": "working tree on e223b42 (not committed)",
+ "commit": "9265960",
  "branch": "feat/t5-t7-harness-v1-3",
  "loop": "v2",
  "base": "v1.2.1",
- "status": "registered, runs pending (comparison run on the hub V100)",
+ "status": "registered; ran on 18 Dec on a Colab A100, runs in results/colab_a100 and results/colab_a100_b3_run2",
  "title": "Loop v2: one main agent session per track, researcher, analyst and critic as sub-agents, track memory, research phase, 2-3 cards per try, T7 skills",
- "pinning": "No run yet. The comparison run against v1.2.1 on the hub V100 (seed 0, 4 tries, 8 min) is next.",
- "date": "2026-12-18 04:37:31 +0100",
- "author": "not committed yet",
+ "pinning": "The commit that added --remote, made just before the first v3 run (B2, 18 Dec 06:06 Vienna). src/mh3/agent did not change until after B3 run 2.",
+ "date": "2026-12-18 06:01:09 +0200",
+ "author": "Andrei Sticlaru",
  "components": {
   "orchestration": {
    "loop": "v2 (one main agent session per track, run with --loop v2)",
