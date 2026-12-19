@@ -11,6 +11,7 @@ One folder per GPU platform. Scores from different GPUs can't be compared, becau
 | [`colab_a100_b3_run2/`](colab_a100_b3_run2/) | B3 run 2 with harness v3.0.0 | Colab A100 |
 | [`colab_a100_seed_check/`](colab_a100_seed_check/) | B3 run 2's kept configuration on seeds 1 and 2 | Colab A100 |
 | [`split_v2/`](split_v2/) | B0 (3 seeds) and its robustness test | TU Wien hub V100 |
+| [`literature/`](literature/) | paper searches and quote checks of an early B2 test, 17 Dec 07:06–07:29, before the real runs. All 5 quote checks were rejected for a missing `supports` field, the bug fixed in [harness v1.1](../harness/older-versions/README.md). Not a result | exact version and machine not recorded |
 
 All of them use `data/splits/split_v2.json`, which keeps overlapping fields in one split. The first split (`split_v1`) had 2 validation fields that overlap with training (58↔146, 26↔147); its three B0 runs are kept in [`split_v1/`](split_v1/) as history. The agent runs with harness v1.2 (hub V100 and Colab L4) are in [`harness/registry/runs/`](../harness/registry/README.md).
 
