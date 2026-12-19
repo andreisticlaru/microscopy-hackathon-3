@@ -1,6 +1,6 @@
 # Literature tool for the agents (T6): design
 
-Owner: Nick. Status: phase 1 built, reviewed and measured (17 Dec 2026), code in `src/mh3/literature/`, tests in `tests/test_literature.py`. Covers R2, R9, R10 and part of R14 in [plan-1.21.md](plan-1.21.md).
+Owner: Nick. Status: phase 1 built, reviewed and measured (17 Dec 2026), code in `src/mh3/literature/`, tests in `tests/test_literature.py`. Covers R2, R9, R10 and part of R14 in [plan-1.21.md](../.claude/plans/plan-1.21.md).
 
 **In one sentence:** the agent searches the literature by itself, reads the passages of a paper that matter for its question, and may only cite a sentence that code finds word for word in what it read.
 
@@ -14,7 +14,7 @@ From the plan (T6) and the proposal (section 04, "Literature search and full tex
 | Record what was actually read, so every cited source can be checked | T6, R10 |
 | Link each decision to its references and a testable expectation | R10, proposal 04 |
 | Works as a tool of a LangChain agent, with any model (no model is chosen yet) | T6, team decision |
-| Also works with the Anthropic library directly, which `scripts/agent_loop.py` (PR #5) uses today | PR #5 |
+| Also works with the Anthropic library directly, as the first agent skeleton (PR #5) did | PR #5 |
 | Same literature access for every track, B1 included | R9 |
 | No paper list from us, no hints about what works | T6 leakage rule |
 | At most 4 literature calls per try | plan, budget |

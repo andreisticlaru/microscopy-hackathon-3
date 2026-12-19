@@ -24,3 +24,6 @@ results/runs/*/error_maps_val/
 results/colab_*/runs/*/weights.pt
 results/colab_*/runs/*/pred_val/
 results/colab_*/runs/*/error_maps_val/
+
+# personal Claude Code settings
+.claude/settings.local.json

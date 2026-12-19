@@ -1,6 +1,6 @@
 # Agent skills (T7)
 
-One markdown file per workflow step. The loop reads them at the start of every LLM call, so an edited file takes effect on the next call without code changes. The texts come from the T7 skill library (`docs/t7-method/`, PR #46), header cut and updated to the v3 rules (several changes per run when each has a reason, an honest `expected_iou_gain`, two or three cards per run). Leakage review: Nick.
+One markdown file per workflow step. The loop reads them at the start of every LLM call, so an edited file takes effect on the next call without code changes. The texts come from the T7 skill library (PR #46; its ideas and licences: `.claude/notes/`), header cut and updated to the v3 rules (several changes per run when each has a reason, an honest `expected_iou_gain`, two or three cards per run). Leakage review: Nick.
 
 ## The manifest (`manifest.json`, loop v2)
 
@@ -23,7 +23,7 @@ To reproduce the 17 Dec runs, use commit `3923a17` (branch `run/final-17-dec`); 
 
 ## Rules for every text
 
-(from [docs/agent-skill-sources.md](../../../../docs/agent-skill-sources.md))
+(from [.claude/notes/agent-skill-ideas.md](../../../../.claude/notes/agent-skill-ideas.md))
 1. No leakage: how to reason, never what works for this steel, no paper names, no results beyond B0. No menu value appears in a skill (`tests/test_skills.py` checks it).
 2. B2 and B3 load the same files.
 3. Don't repeat what code enforces (menu, budget, literature cap, quote check, keep rule, verdict).

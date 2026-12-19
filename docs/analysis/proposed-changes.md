@@ -4,7 +4,7 @@
 
 ## Final change list (harness v3.0.0, agreed 18 Dec)
 
-From "Decisions" in `docs/superpowers/plans/2026-12-18-harness-v3.md`, with the task of that plan that implements each one.
+From "Decisions" in `.claude/plans/2026-12-18-harness-v3.md`, with the task of that plan that implements each one.
 
 | decision | change | task |
 |---|---|---|

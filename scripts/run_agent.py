@@ -1,4 +1,4 @@
-"""Run the remaining tries of one agent track (B2 or B3). Design: docs/t5-agent-design.md.
+"""Run the remaining tries of one agent track (B2 or B3). How the loop works: docs/agent-loop.md.
 
 On the hub (real training, real LLM calls, real literature tool):
     MH3_ENV_FILE=~/.mh3.env python scripts/run_agent.py --track B2 --b0-summary results/split_v2/b0_summary.json

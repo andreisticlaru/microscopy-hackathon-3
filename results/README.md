@@ -1,11 +1,18 @@
 # Results
 
-One folder per split, because scores from different splits can't be compared. Each has the hub's layout (`MH3_RESULTS`): `logbook/<track>.jsonl`, `runs/<run_id>/` (config, scores, training log; weights and prediction images stay on the hub) and `<track>_summary.json`.
+**Start with [`final/`](final/README.md): B0, B2 and B3 in one table, the seed check, and whether the agents helped.**
 
-| Folder | Split | Status |
+One folder per GPU platform. Scores from different GPUs can't be compared, because more epochs fit in 8 minutes on a faster one. Each has the hub's layout (`MH3_RESULTS`): `logbook/<track>.jsonl`, `runs/<run_id>/` (config, scores, training log; weights and prediction images stay on the hub) and `<track>_summary.json`.
+
+| Folder | What | Where it ran |
 |---|---|---|
-| [`split_v2/`](split_v2/) | `data/splits/split_v2.json`, overlapping fields kept in one split | **current: use these numbers** |
-| [`split_v1/`](split_v1/) | `data/splits/split_v1.json`, 2 val fields overlapped with train (58↔146, 26↔147) | superseded, kept for the record |
+| [`final/`](final/README.md) | the comparison of all tracks, made by `scripts/final_results.py` | – |
+| [`colab_a100/`](colab_a100/) | B0 (3 seeds), B2 and B3 run 1 with harness v3.0.0 | Colab A100 |
+| [`colab_a100_b3_run2/`](colab_a100_b3_run2/) | B3 run 2 with harness v3.0.0 | Colab A100 |
+| [`colab_a100_seed_check/`](colab_a100_seed_check/) | B3 run 2's kept configuration on seeds 1 and 2 | Colab A100 |
+| [`split_v2/`](split_v2/) | B0 (3 seeds) and its robustness test | TU Wien hub V100 |
+
+All of them use `data/splits/split_v2.json`, which keeps overlapping fields in one split. The first split (`split_v1`) had 2 validation fields that overlap with training (58↔146, 26↔147); only its B0 numbers are kept, in the table below. The agent runs with harness v1.2 (hub V100 and Colab L4) are in [`harness/registry/runs/`](../harness/registry/README.md).
 
 ## B0, 3 seeds on the V100 (8 min each, 20 val images)
 

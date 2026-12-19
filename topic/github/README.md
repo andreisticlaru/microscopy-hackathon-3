@@ -6,7 +6,7 @@ The folder has two files:
 
 | File | What it is | Our copy |
 |---|---|---|
-| `1.21_README.md` | Same text as the Miro entry (see [../miro/](../miro/)) | not copied |
+| `1.21_README.md` | The short challenge text | not copied |
 | `Hackathon_Proposal_Multiphase_Steel_Research_Agents.docx` | **The detailed challenge proposal** | [the .docx](Hackathon_Proposal_Multiphase_Steel_Research_Agents.docx), text in [proposal.md](proposal.md) |
 
 ## Notes

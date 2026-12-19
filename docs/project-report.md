@@ -2,11 +2,11 @@
 
 Challenge 1.21, *Agent-Guided Model Design and Optimization for Phase Segmentation in Multiphase Steels* (Heeju Ahn, SKKU). Team Group 6, TU Wien node: Andrei Sticlaru, David-Alexandru Donosa, Nichita Sorin Sacolic, Daniel Petriceanu. Microscopy Hackathon 3, 15–18 Dec 2026.
 
-This page is the one place that tells the whole story. Every number is copied from a file in this repo (named next to it); details live in the linked documents. State: **18 Dec, early morning**. The harness v3 runs and the one-time test scoring are **not done yet** (section 9).
+This page is the one place that tells the whole story. Every number is copied from a file in this repo (named next to it); details live in the linked documents. State: **19 Dec 2026**. The one-time test scoring is **not done**. Sections 2 to 8 are the story up to harness v3.0.0; section 5.4 has the v3 results.
 
 ## 1. In one paragraph
 
-We built a pipeline that segments ferrite and martensite in SEM images of DP800 dual-phase steel and reports the martensite area fraction. We then built LLM agents that try to improve the segmentation model by changing its training settings, four tries of eight minutes each, with a literature tool, a critic and an analyst. We compared a fixed baseline (B0) with a single-LLM agent (B2) and an agent that uses a different model per role (B3). We ran 20 agent tries in 5 runs, then took the runs apart try by try. The agents found real but small gains, all from the same handful of ideas. A fresh copy of the same model, given the same information, made the same choices in 5 of 8 tries. So the harness needed different **information** and **rules**, not more runs. That analysis produced harness v1.3 and then v3.0.0, which are documented below with the reason for each change.
+We built a pipeline that segments ferrite and martensite in SEM images of DP800 dual-phase steel and reports the martensite area fraction. We then built LLM agents that try to improve the segmentation model by changing its training settings, four tries of eight minutes each, with a literature tool, a critic and an analyst. We compared a fixed baseline (B0) with a single-LLM agent (B2) and an agent that uses a different model per role (B3). We ran 20 agent tries in 5 runs, then took the runs apart try by try. The agents found real but small gains, all from the same handful of ideas. A fresh copy of the same model, given the same information, made the same choices in 5 of 8 tries. So the harness needed different **information** and **rules**, not more runs. That analysis led to harness v3.0.0, documented below with the reason for each change. It ran three times on 18 Dec, after the hand-in deadline. **The agents probably improved the model by a small amount (+0.005 to +0.009 martensite IoU), but it is not proven** (section 5.4).
 
 ## 2. The task and the rules we set
 
@@ -34,7 +34,7 @@ We built a pipeline that segments ferrite and martensite in SEM images of DP800 
 | B0 baseline (T4) | 3 seeds on the V100, every T2 score logged and summarised | `results/split_v2/` | Daniel |
 | Agent loop (T5) | Main agent writes a hypothesis card, a critic reviews it, the GPU trains, a judge in code applies the keep rule, an analyst explains the result | `src/mh3/agent/` | Andrei, David |
 | Literature tool (T6) | OpenAlex and arXiv search, full-text reads, quotes checked word for word, budget per try, dataset paper hidden | `src/mh3/literature/` | Nick |
-| Briefing and skills (T7) | What every role reads: the task, the rules, how to reason; a library of method skills | `docs/briefing/`, `docs/t7-method/`, `src/mh3/agent/skills/` | Daniel (briefing), Nick (skills) |
+| Briefing and skills (T7) | What every role reads: the task, the rules, how to reason; a library of method skills | `docs/briefing/`, `src/mh3/agent/skills/` | Daniel (briefing), Nick (skills) |
 | B3 model choice (T8) | Which model each role uses, with an escalation ladder | `src/mh3/agent/models.py` | Andrei |
 | Hub setup (T11) | One script: PyTorch for the hub GPU, packages, data, a GPU smoke test | `scripts/setup_hub.sh` | Daniel |
 | Final test and results (T12) | One-time scoring on the 7 test images, results table and figures | `scripts/final_test.py`, `scripts/make_results.py` | David |
@@ -43,7 +43,7 @@ We built a pipeline that segments ferrite and martensite in SEM images of DP800 
 | Colab backup and remote GPU | The agent runs on a laptop while training runs on a Colab GPU | `notebooks/mh3_colab.ipynb`, `src/mh3/remote.py` | David, Andrei |
 | Registry and dashboard | Every agent version and run that ran: configs, full prompts, skills, logbooks, traces | `harness/` | Andrei |
 | Analysis of the v1.2 runs, harness v1.3 and v3.0.0 | Sections 6 to 8 | `docs/analysis/`, `docs/harness-v3.md` | Andrei, Nick |
-| Summary, video, presentation | Drafts and the local presentation on 17 Dec | `docs/summary/`, `docs/handin-summary.md`, `docs/video-script.md` | David (deck), Nick (summary), Daniel (presented) |
+| Summary, video, presentation | The 2-page summary and the local presentation on 17 Dec | `docs/summary/` | David (deck), Nick (summary), Daniel (presented) |
 
 ## 4. Timeline
 
@@ -55,12 +55,15 @@ We built a pipeline that segments ferrite and martensite in SEM images of DP800 
 | Thu 17 Dec, day | Agent fixes (#47, #50) after a review of our own agent (section 7). Colab L4 runs: 3 agent runs. **Official hub V100 runs at commit `3923a17` (v1.2.1): hub-B2 and hub-B3**. B0 measured on a T4 too (0.805, the same as the V100). Local presentation at 17:40 |
 | Thu 17 Dec, evening | Hub storage outage (~19:30). Robustness study of B0. Final test script, review notes and the Colab results merged |
 | Fri 18 Dec, night | Remote Colab GPU and the run registry merged. Analysis of all 20 v1.2 tries with a blind replay. Harness v1.3, then v3.0.0 (draft PR #57). B0 on a Colab A100 (0.808 ± 0.004). Hand-in drafts |
+| Fri 18 Dec, 06:06 to 07:37 | Harness v3.0.0 on the Colab A100, agent on a laptop: B2, then B3 run 1 |
+| Fri 18 Dec, 22:47 to 23:30 | B3 run 2, same code and settings |
+| Sat 19 Dec, night | Seed check: B3 run 2's kept configuration on two new seeds |
 
 ## 5. Results
 
 ### 5.1 B0, the baseline (no agent)
 
-U-Net, resnet34, CE + Dice, flips, crop 512, lr 0.0003, 8 minutes, seeds 0–2, the same 20 validation fields. Source: `docs/submission-data.md` §2.
+U-Net, resnet34, CE + Dice, flips, crop 512, lr 0.0003, 8 minutes, seeds 0–2, the same 20 validation fields. Source: `results/split_v2/`, `results/colab_a100/`, `harness/registry/runs/colab-B0/`; T4 check: `.claude/notes/submission-data.md` §2.
 
 | Platform | Seed 0 | Seed 1 | Seed 2 | Martensite IoU, mean ± sd | Epochs in 8 min |
 |---|---|---|---|---|---|
@@ -102,7 +105,28 @@ B0 seed 0 on the 20 validation fields, with simulated microscope changes. Source
 
 **Noise is where B0 breaks.** The model recognises martensite by its fine surface texture, and noise wipes that out first, so under noise it calls almost everything ferrite (a one-sided fraction error). Contrast and brightness, the settings an operator changes most, barely matter.
 
-## 6. What the agent runs showed
+### 5.4 The v3.0.0 runs (12 tries on a Colab A100)
+
+Source: `results/final/README.md`. B0 on the same GPU: 0.8080 ± 0.0043.
+
+| Run | Kept | Martensite IoU | vs B0 mean | Fraction error (pp, B0: 1.43) | LLM cost |
+|---|---|---|---|---|---|
+| B2 | scale augmentation + crop 256 | 0.8157 | +0.0077 | 1.26 | $2.94 |
+| B3 run 1 | crop 256 | 0.8135 | +0.0054 | 1.28 | $2.43 |
+| B3 run 2 | crop 256 + lr 0.001 + closing | 0.8165 | +0.0085 | 1.24 | $2.73 |
+
+**Seed check.** The kept configuration of B3 run 2 on two seeds the agent never saw: +0.0013 (seed 1) and +0.0134 (seed 2) against B0 on the same seed, mean +0.0074. The fraction error did not improve (1.40 pp for B0, 1.49 pp for the kept configuration).
+
+**What we can say:**
+- The gain is probably real and small. It is not proven: two new seeds, one configuration, and the same 20 images the agent selected on.
+- B2 and B3 can't be ranked. Their scores differ by less than the spread between seeds.
+- All three runs ended with crop 256. It trains about 610 to 626 epochs in 8 minutes instead of about 372, so part of the gain may be a better fit to the time limit.
+- v3 can't be compared with v1.2 directly, because the GPU changed too.
+- There was no random-search control, so we can't say how much the agent's reasoning added.
+
+**Did v3 fix what we found in v1.2?** Partly. The agents changed several settings at once in 5 of 12 tries, and crop 256, never chosen on the hub, ended up in every kept configuration. But the analyst was asked only once per run, the critic objected to every B3 card and could not stop one, and the agents still had no epoch table. Details: [agent-loop.md](agent-loop.md), section 6.
+
+## 6. What the v1.2 agent runs showed
 
 Andrei read every try's trace, logbook and literature record (`docs/analysis/v1.2-analysis.md`). He then replayed the 8 hub tries with fresh copies of the same model, each given only what the agent saw (the "blind arm"). The findings:
 
@@ -121,7 +145,7 @@ Andrei read every try's trace, logbook and literature record (`docs/analysis/v1.
 
 ## 7. Problems we found in our own agent on 17 Dec, and fixed
 
-Before the official runs, David reviewed the agent's dry runs (`docs/review-17-dec/issues-found.md`):
+Before the official runs, David reviewed the agent's dry runs (`.claude/notes/agent-review-17-dec.md`):
 
 | Problem | Effect | Fix |
 |---|---|---|
@@ -141,11 +165,11 @@ Before the official runs, David reviewed the agent's dry runs (`docs/review-17-d
 | v1.2.0 | `27d829f` | Loop v1 with the 17 Dec fixes. The Colab L4 runs |
 | v1.2.1 | `3923a17` | v1.2.0 plus two logging fixes. **The official hub V100 runs** |
 | v1.3 | `9adde92` | Skills, briefing and state text only (section 8.2) |
-| v3.0.0 | draft PR #57 | A new loop and new information for the agent (section 8.3). **Not run on a GPU yet** |
+| v3.0.0 | `9265960` | A new loop and new information for the agent (section 8.3). **The Colab A100 runs of 18 Dec** (section 5.4) |
 
 Leakage rule for every change: agent-facing text never names a setting value as good or bad and never carries a result the agent didn't produce itself. The focal × lr interaction, for example, is not told to the agent.
 
-### 8.2 Harness v1.3 (`docs/harness-v1.3.md`)
+### 8.2 Harness v1.3 (never run, became part of v3.0.0)
 
 | Change | Why (finding) |
 |---|---|
@@ -170,11 +194,13 @@ Leakage rule for every change: agent-facing text never names a setting value as 
 | B3: the main agent chooses each sub-agent's model from its call history | B3's routing never touched the choosing role (finding 3) | `models.py`, `skills/model-choice.md` |
 | Cost logged per step; version registered | The proposal asks for LLM resource use | `harness/registry/` |
 
-Verification: 314 tests pass on the final code (110 before this work). The v3 build report, with every deviation from the plan and the open risks, is `docs/superpowers/reports/2026-12-18-harness-v3-report.md`.
+Verification: 314 tests pass on the final code (110 before this work). The v3 build report, with every deviation from the plan and the open risks, is `.claude/plans/2026-12-18-harness-v3-report.md`.
 
-**Needs a team word:** the 12-call research phase goes beyond the "4 calls per try" decision. It is the same for B2 and B3, so the comparison stays fair (R9).
+**Goes beyond a team decision:** the 12-call research phase comes on top of "4 calls per try". It is the same for B2 and B3, so the comparison stays fair (R9).
 
 ## 9. Where the harness can still improve
+
+**From the v3 runs:** let code call the analyst after every run, let a second "revise" block the card, measure the speed table first, and compare with random picks from the menu at the same budget.
 
 **Measured, not yet acted on (outside the team rules, for the team to decide):**
 - **Confirmation seeds.** A kept change should get 1–2 extra seeds before it becomes the reference. The B2 +0.0095 rests on one seed.
@@ -187,34 +213,36 @@ Verification: 314 tests pass on the final code (110 before this work). The v3 bu
 
 **Open risks in v3** (build report §7): a dead network slows the research phase; sub-agent prompts name the track (one token differs between B2 and B3); a crash mid-try refills the literature budget. Quotes are checked for exact wording, not for relevance: a second model graded 20 quotes as 10 relevant, 2 weak and 8 stretched.
 
-**Observability:** our own tracer (`src/mh3/agent/trace.py` → `events.jsonl`) covered only the hub runs; the Colab runs have no trace. A standard tool (Arize Phoenix locally, or Langfuse) behind an off-by-default switch would trace every run the same way without changing the agent (backlog item 10, `docs/backlog/harness-components.md`).
+**Observability:** every v3 run has a full trace, live or as a replay in the browser (`scripts/watch_agent.py`). Of the v1.2 runs only the hub runs have one.
 
 ## 10. Limitations
 
 - No B1 track, so no researcher-led comparison.
 - The agents change only a fixed settings menu.
-- One run per agent track, one seed per try. Differences inside the B0 seed range are not evidence.
+- One seed per try, and one or two runs per agent track and harness version. Differences inside the B0 seed range are not evidence.
 - The validation split is our reconstruction (the official prepared subset was not public).
 - Three GPU platforms give different B0 values. Compare only within a platform.
-- v3 has not run on a GPU yet. Its effect is a prediction until it does.
+- The agents choose on the same 20 validation images they are scored on. The 7 test images were never scored.
+- No random-search control.
+- The v3 runs were made after the hand-in deadline, so the 2-page summary doesn't have them.
 
-## 11. Still pending for the hand-in
+## 11. Still open
 
-- B2 and B3 runs with v3 on the same platform as their B0, and the speed table (`docs/harness-v3.md` §2).
 - **The one-time test scoring on the 7 test images** (`scripts/final_test.py`, then `scripts/make_results.py`). Until then, every number here is on the validation set.
+- More seeds for the kept configurations, and a random-search control.
+- The speed table of the A100.
 - Weights of the best agent configuration as a GitHub Release (`scripts/package_weights.py`).
-- Summary, video and form: drafts in `docs/summary/summary-draft.md`, `docs/handin-summary.md`, `docs/video-script.md`; every value in `docs/submission-data.md`.
 
 ## 12. Where everything is
 
 | What | Path |
 |---|---|
-| Every result and open item, for the write-up | `docs/submission-data.md` |
-| Analysis of the 20 v1.2 tries, blind replay, research | `docs/analysis/v1.2-analysis.md`, `docs/analysis/replay/` |
-| Proposed changes and the final v3 decision list | `docs/analysis/proposed-changes.md` |
-| Harness v1.3 / v3.0.0 | `docs/harness-v1.3.md`, `docs/harness-v3.md` |
-| v3 build report, deviations, open risks | `docs/superpowers/reports/2026-12-18-harness-v3-report.md` |
-| Our agent review of 17 Dec, leakage review, Colab results | `docs/review-17-dec/` |
-| Run registry and dashboard | `harness/registry/`, `harness/index.html` |
-| B0 results, robustness | `results/split_v2/`, `results/colab_a100/`, `figures/` |
-| Plan, official rules, judging | `docs/plan-1.21.md`, `docs/submission-and-judging.md` |
+| Final results, all runs, seed check | `results/final/` |
+| How the agent loop works | `docs/agent-loop.md` |
+| Harness v3.0.0 reference | `docs/harness-v3.md` |
+| Analysis of the 20 v1.2 tries, blind replay | `docs/analysis/v1.2-analysis.md`, `docs/analysis/replay/` |
+| The v3 decision list | `docs/analysis/proposed-changes.md` |
+| Leakage review, Colab results of 17 Dec | `docs/review-17-dec/` |
+| Harness versions, v1.2 runs and dashboard | `harness/registry/`, `harness/index.html` |
+| B0 results, robustness | `results/split_v2/`, `results/README.md`, `figures/` |
+| Plans, v3 build report, working notes | `.claude/` |

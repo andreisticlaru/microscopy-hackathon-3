@@ -1,98 +1,124 @@
-# Microscopy Hackathon 3 — Team Workspace
+# LLM agents that tune a steel segmentation model
 
-Shared reference for our team of 4 (Group 6). Source: https://kaliningroup.github.io/mic_hackathon_3/ and its subpages (read 2026-12-15).
+Microscopy Hackathon 3 (Dec 2026), challenge 1.21, *Agent-Guided Model Design and Optimization for Phase Segmentation in Multiphase Steels*. Group 6, TU Wien: Daniel Petriceanu, David-Alexandru Donosa, Nichita Sorin Sacolic, Andrei Sticlaru.
 
-## Most important
+A U-Net marks ferrite and martensite in SEM images of DP800 steel and reports the martensite area fraction, which sets the strength of the steel. LLM agents then try to improve the training: they read papers, propose a change, train for 8 minutes, look at the score and plan the next try. We compare three tracks:
 
-- **Deadline: Thu Dec 17, 11:59 PM EST**
-- **Submit:** a ~2-min video, a 1–2 page summary, and a GitHub link. Everything must be fully open.
-- **Judged on:** domain understanding, physical significance, solution robustness
-- **Challenges:** Miro board, https://miro.com/app/board/uXjVH5mMH78=/
-- **Team size:** no limit stated, so 4 is fine.
+- **B0:** our fixed baseline, no agent
+- **B2:** one LLM (Claude Opus 5.5) in every role
+- **B3:** a different LLM per role (Opus, Sonnet, Haiku)
 
-## Folder map
+## Result
 
-| Path | What's in it |
-|---|---|
-| [topic/](topic/README.md) | **Our challenge (1.21)**: everything we know, sorted by source (Miro, GitHub, Zenodo, paper, contact) |
-| [docs/challenges.md](docs/challenges.md) | All 64 challenges from the Miro board (full text in `Microscopy Hackathon 3.csv`) |
-| [docs/how-it-works.md](docs/how-it-works.md) | How to pick a challenge, the Slack channels, the Miro team card |
-| [docs/schedule.md](docs/schedule.md) | Dates, daily agenda, timeline |
-| [docs/team-and-rules.md](docs/team-and-rules.md) | Team size, eligibility, code of conduct, registration |
-| [docs/submission-and-judging.md](docs/submission-and-judging.md) | What to submit, judging, a submission checklist |
-| [docs/prizes.md](docs/prizes.md) | All sponsor prizes |
-| [docs/after-hackathon.md](docs/after-hackathon.md) | Papers, running code on real microscopes |
-| [docs/links.md](docs/links.md) | Every useful URL in one place |
-| [docs/project-report.md](docs/project-report.md) | **The whole project in one page:** what we built, what the agent runs showed, what we changed in the harness and why, what is still open |
-| [docs/harness-v3.md](docs/harness-v3.md) | Agent harness v3.0.0: how to run B2 and B3, what a run writes, how to change it |
-| [tools/digital-twins.md](tools/digital-twins.md) | The 4 microscope simulators |
-| [tools/claude-api.md](tools/claude-api.md) | Claude API credits, setup, models, code examples |
-| [tools/valency-mcp.md](tools/valency-mcp.md) | Valency MCP: lets AI assistants search scientific papers |
-| [tools/compute-and-data.md](tools/compute-and-data.md) | Compute (Colab/Kaggle), datasets, starter material |
+Martensite IoU on the 20 validation images, Colab A100, agent harness v3.0.0:
 
-## Setup and running experiments (challenge 1.21)
+| | B0 (3 seeds) | B2 | B3 run 1 | B3 run 2 |
+|---|---|---|---|---|
+| martensite IoU | 0.8080 ± 0.0043 | 0.8157 | 0.8135 | 0.8165 |
+| martensite fraction error (pp) | 1.43 | 1.26 | 1.28 | 1.24 |
+| LLM cost | – | $2.94 | $2.43 | $2.73 |
 
-**On the TU Wien hub, one command** sets up everything (PyTorch for the V100, the packages, the data, a 1-epoch GPU smoke test). It's safe to rerun:
+**The agents probably improved the model, but only a little, and it is not proven.** Each agent score is a single training run on seed 0, and the gains are about as large as the spread between seeds. We trained the configuration of B3 run 2 again on two seeds the agent never saw. It beat B0 on both, by +0.0013 and +0.0134. The martensite fraction error did not get better there. The 7 test images were never scored, and we didn't test whether random picks from the menu would do as well. All numbers and their limits: [results/final](results/final/README.md).
+
+## How the agent works
+
+![The agent loop](figures/agent_loop.png)
+
+Every step, what each agent sees, and what the agents really did: **[docs/agent-loop.md](docs/agent-loop.md)**.
+
+## Run it
+
+### 1. Install and get the data
+
+Python 3.10 or newer. Install PyTorch first, then the rest:
 
 ```bash
 git clone https://github.com/andreisticlaru/microscopy-hackathon-3 && cd microscopy-hackathon-3
-bash scripts/setup_hub.sh
+pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu   # on a GPU machine: /whl/cu126
+pip install -r requirements.txt
+
+python scripts/standin_data/fetch_data.py --out data/raw                     # 131 MB from Zenodo
+python scripts/standin_data/prepare_data.py --src data/raw/extracted/Data --out data/raw/benchmark
+python scripts/standin_data/to_plan_format.py --bench data/raw/benchmark --out ~/mh3data
 ```
 
-It ends with the `export` line to paste into every new terminal.
+On the TU Wien JupyterHub, `bash scripts/setup_hub.sh` does all of this.
 
-**By hand, or on a laptop:** install PyTorch **first and separately**. The V100 on the hub needs the cu126 build:
-
-```bash
-pip install --user torch==2.14.1 --index-url https://download.pytorch.org/whl/cu126
-pip install --user --no-deps --force-reinstall torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cu126
-pip install --user -r requirements.txt
-python -c "import torch, torchvision; print(torch.__version__, torchvision.__version__, torch.cuda.is_available())"
-# expect: 2.14.1+cu126 0.29.1+cu126 True
-```
-
-The hub already has its own torchvision, built for CUDA 13.2. A plain `pip install torch torchvision` keeps it, and every run then fails with "PyTorch and torchvision were compiled with different CUDA major versions". Install the matching torchvision explicitly, as above.
-
-On a laptop without a GPU, use `--index-url https://download.pytorch.org/whl/cpu` for torch instead. For the data, see [`scripts/standin_data/README.md`](scripts/standin_data/README.md).
-
-Point the code at the data (layout: `src/mh3/data.py`), then run one try per command, from the repo root:
+### 2. Set the paths and keys
 
 ```bash
 export MH3_DATA=~/mh3data MH3_SPLIT=$PWD/data/splits/split_v2.json
-python scripts/run_experiment.py --track smoke --max-epochs 1 --no-log   # 1-minute check
-python scripts/run_experiment.py --track B0 --seed 0                     # one B0 run, ~10 min
-python scripts/summarize_track.py --track B0                             # mean and std over seeds
-pytest -q                                                                # tests, CPU only
+export MH3_RESULTS=~/mh3-results        # outside the repo
+export MH3_ENV_FILE=~/.mh3.env          # outside the repo
 ```
 
-## Trained weights and demo (T13)
+`~/.mh3.env` holds one `KEY=value` per line: `ANTHROPIC_API_KEY`, `OPENALEX_API_KEY` and `SPRINGER_OPENACCESS_KEY`. Never commit it.
 
-**Try it:** open [`notebooks/demo.ipynb`](notebooks/demo.ipynb) on Colab, Kaggle, the hub or a laptop, and run all cells. It downloads the trained weights from this repo's GitHub Releases, segments three sample validation fields (`data/sample/`) and shows the prediction, the ground truth, an error map and the martensite fraction.
+### 3. Run the agent (harness v3)
 
-**From the command line,** with any model folder (`weights.pt` + `config.json`):
+One run is 4 tries. It takes about 45 minutes and costs about $2.50 to $3 in LLM calls. The agent compares itself with a B0 made **on the same type of GPU** and refuses to start on another one.
+
+**On a machine with the GPU,** for example a V100:
 
 ```bash
-python scripts/predict.py --model <model_dir> --out predictions/ image1.png image2.png
+python scripts/run_agent.py --track B2 --b0-summary results/split_v2/b0_summary.json
 ```
 
-This writes a label map, a coloured phase map and `fractions.csv` (martensite and ferrite area fraction per image).
+**Agent on your laptop, training on a Colab A100** (how our v3 runs were made):
 
-**Publishing weights** (R16). On the hub, pack a run folder into a bundle with a model card and checksums:
+1. Open `notebooks/mh3_colab.ipynb` in Colab on an A100, run the setup cells, the worker cell and the live view cell, and save the notebook. Its saved output holds a secret token, so first read [notebooks/README.md](notebooks/README.md).
+2. On the laptop:
 
 ```bash
-python scripts/package_weights.py --run ~/results-split-v2/runs/<run_id> --name <bundle-name>
+python scripts/colab.py check        # is the worker up?
+python scripts/colab.py run scripts/run_agent.py --track B3 --remote --b0-summary results/colab_a100/b0_summary.json
 ```
 
-Download `<bundle-name>.zip`, then attach it to a release:
+`--track` is `B2` or `B3`. Use a new `MH3_RESULTS` folder for each new run. The same command with the same folder continues after a crash. Then check the logbook with `python scripts/check_track.py --track B3 --results-dir $MH3_RESULTS`.
+
+For another GPU, make its B0 first. That and all other options: [docs/harness-v3.md](docs/harness-v3.md).
+
+### 4. Watch it (observability)
+
+In a second terminal, at any time during or after a run:
 
 ```bash
-gh release create <bundle-name> <bundle-name>.zip --target dev --title "<title>" --notes-file <bundle-name>/MODEL.md
+python scripts/watch_agent.py --results-dir $MH3_RESULTS                 # then open http://127.0.0.1:8765
 ```
 
-The notebook loads the release named in its `RELEASE` variable.
+The page shows every agent's reasoning summary, tool calls, hypothesis cards, the critic's answers, the training curve and the cost. It only reads the trace file. **To try it without a key or a GPU, replay one of our runs:**
 
-## Still unknown (check Slack)
+```bash
+python scripts/watch_agent.py --results-dir results/colab_a100_b3_run2
+```
 
-- How and where to submit. The page says only that the procedure "will be updated soon".
-- The challenge details, which are only on the Miro board.
-- Whether extra cloud compute will be offered. The organizers are "exploring sponsorships".
+The B0 values at the top of the page (0.803 ± 0.002) are fixed text and belong to the V100. For the older runs of 17 Dec, open `harness/index.html` in a browser.
+
+### 5. Other things to run
+
+```bash
+python scripts/run_experiment.py --track B0 --seed 0                       # one baseline training, about 10 min on a GPU
+python scripts/predict.py --model <model_dir> --out predictions/ a.png     # phase map and martensite fraction of your image
+python scripts/final_results.py                                            # rebuild the tables in results/final/
+pytest -q                                                                  # tests, CPU only
+```
+
+[`notebooks/demo.ipynb`](notebooks/demo.ipynb) downloads the trained baseline and segments three sample images, on Colab or a laptop.
+
+## What is where
+
+| Folder | What |
+|---|---|
+| [`src/mh3/`](src/mh3/) | the code: model training, scoring, the agent (`agent/`), the literature tool (`literature/`) |
+| [`scripts/`](scripts/) | everything you start from the command line |
+| [`results/`](results/README.md) | all scores, logbooks and agent traces; start with `final/` |
+| [`docs/`](docs/) | [agent loop](docs/agent-loop.md), [harness reference](docs/harness-v3.md), [project report](docs/project-report.md), [2-page summary](docs/summary/README.md), analysis of the first runs |
+| [`harness/`](harness/README.md) | every harness version with its exact prompts, and a dashboard of the 17 Dec runs |
+| [`data/`](data/) | the train/validation/test split and three sample images |
+| [`notebooks/`](notebooks/README.md) | the demo and the Colab worker |
+| [`figures/`](figures/), [`tests/`](tests/), [`topic/`](topic/README.md) | figures, tests, the challenge text and the dataset paper |
+| [`.claude/`](.claude/README.md) | instructions for Claude Code, our plans and working notes |
+
+## Data and license
+
+Code: [MIT](LICENSE). Data: DP800 images and labels from [Zenodo 11224127](https://zenodo.org/records/11224127) (Medghalchi et al. 2024, CC BY 4.0). The official 170-pair subset was not public, so the split is [our reconstruction](scripts/standin_data/README.md).

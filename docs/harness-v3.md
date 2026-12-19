@@ -1,6 +1,6 @@
 # Harness v3.0.0: how to run it, what it writes, how to change it
 
-**Status:** built on `feat/t5-t7-harness-v1-3`, 18 Dec. Not run on the GPU yet. This page is for Andrei (runs on the hub V100 and hands in) and the team. Plan: [docs/superpowers/plans/2026-12-18-harness-v3.md](superpowers/plans/2026-12-18-harness-v3.md).
+**Status:** the current harness. It ran three times on 18 Dec on a Colab A100, with the agent on a laptop: B2 once, B3 twice ([results](../results/final/README.md)). This page is the reference: flags, files, settings. Short start: [README](../README.md). How the loop works: [agent-loop.md](agent-loop.md). Build plan: [.claude/plans/2026-12-18-harness-v3.md](../.claude/plans/2026-12-18-harness-v3.md).
 
 Words used here: the **harness** is our code around the LLMs (loop, roles, judge, logbook). A **track** is one agent condition (B2 or B3). A **try** is one training run of a track. A **role** is one LLM job (main agent, researcher, analyst, critic). A **card** is the agent's written proposal for one try (changes, hypothesis, expected gain, evidence). `<R>` means your results folder, the value of `MH3_RESULTS`.
 
@@ -8,9 +8,9 @@ Words used here: the **harness** is our code around the LLMs (loop, roles, judge
 
 **Use v3.0.0.** It is loop v2: `--loop v2`, code in `src/mh3/agent/loop_v2.py`.
 
-**v1.x** (`src/mh3/agent/loop.py`, `--loop v1`) is kept only to reproduce the 17 Dec hub runs (v1.2.1). On this branch the v1 loop reads the v3 skill texts, so it is no longer v1.2.1. An exact reproduction needs commit `3923a17` (branch `run/final-17-dec`); the prompts of those runs are stored in `harness/registry/versions/v1.2.1/prompts/`.
+**v1.x** (`src/mh3/agent/loop.py`, `--loop v1`) is kept only to reproduce the 17 Dec hub runs (v1.2.1). The v1 loop now reads the v3 skill texts, so it is no longer v1.2.1. An exact reproduction needs commit `3923a17` (branch `run/final-17-dec`); the prompts of those runs are stored in `harness/registry/versions/v1.2.1/prompts/`.
 
-What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; the same list will be in `harness/changes-v3.0.0.json` once the registry part of Task 14 lands):
+What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; the same list is in `harness/changes-v3.0.0.json`):
 
 | Letter | Change | Main file |
 |---|---|---|
@@ -19,7 +19,7 @@ What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; 
 | A2 | Researcher, analyst and critic are sub-agents the main agent calls through tools | `src/mh3/agent/loop_v2.py` |
 | A3 | On-demand skills are pushed by code when their trigger holds after a run | `src/mh3/agent/skills_wiring.py` |
 | B1 | The B0 reference and noise band come from a B0 summary of the run's own GPU; another GPU is refused | `scripts/run_agent.py` |
-| B2 | The comparison run keeps the v1.2 conditions: hub V100, seed 0, 4 tries, 8 minutes per try | `scripts/run_agent.py` |
+| B2 | The comparison run keeps the v1.2 conditions: seed 0, 4 tries, 8 minutes per try. Planned for the hub V100; it ran on a Colab A100 with its own B0 | `scripts/run_agent.py` |
 | B3 | B2 and B3 get identical changes; only the model per role differs | `src/mh3/agent/models.py` |
 | C1 | Every run shows its epochs and training curve; before a run code states the expected epochs in 8 minutes | `src/mh3/agent/training_facts.py`, `scripts/speed_table.py` |
 | C2 | The analyst sees the error maps of the worst fields (run and B0) as images, plus per-field image facts | `src/mh3/agent/field_facts.py` |
@@ -41,9 +41,9 @@ What changed from v1.2.1, one line per decision letter (the plan's "Decisions"; 
 | G1 | Tests for every change; the full suite passes before any GPU run | `tests/` |
 | G2 | Verified without the GPU: simulated run of both tracks, replay of the 8 v1.2 packets | `docs/analysis/replay/v3/` |
 | G3 | LLM cost of every try is logged per step | `src/mh3/agent/models.py` |
-| G4 | v3.0.0 is recorded in the version registry before its first run (status: registered, runs pending) | `harness/build.py`, `harness/registry/versions/v3.0.0/` |
+| G4 | v3.0.0 is recorded in the version registry (its runs stay in `results/`) | `harness/build.py`, `harness/registry/versions/v3.0.0/` |
 | H1 | The Colab notebook with the worker token cannot be staged; a test checks the committed notebook | `tests/test_repo_hygiene.py` |
-| H3 | Corrections to the v1.2 docs and analysis | `docs/analysis/v1.2-analysis.md`, `docs/harness-v1.3.md` |
+| H3 | Corrections to the v1.2 analysis | `docs/analysis/v1.2-analysis.md` |
 
 There is no H2 in the plan.
 
@@ -51,11 +51,11 @@ There is no H2 in the plan.
 
 ### 2.1 Before the first run (once per clone)
 
-1. Set up the hub with `bash scripts/setup_hub.sh` (see [README.md](../README.md)). It builds the data in `~/mh3data`.
+1. Set up the data and packages ([README.md](../README.md)). On the hub, `bash scripts/setup_hub.sh` does both.
 2. Keys: put `ANTHROPIC_API_KEY`, `OPENALEX_API_KEY` and `SPRINGER_OPENACCESS_KEY` in `~/.mh3.env` (one `KEY=value` per line). `MH3_ENV_FILE` points at it. The code reads the file and never prints a key. **Never commit a key**, and never put the file inside the repo.
-3. Run `git update-index --skip-worktree notebooks/mh3_colab.ipynb` (per clone; see section 7).
-4. Check that `results/split_v2/speed_table.json` exists. If not, make it first (section 2.5).
-5. Copy the three hub B0 run folders (`B0-20261216-234517-aac645`, `B0-20261216-235327-66bffa`, `B0-20261217-000136-51717b`, listed in `results/split_v2/b0_summary.json` under `run_ids`) from the hub results folder where B0 was trained into `$MH3_RESULTS/runs/`. The analyst reads B0's error maps from `<R>/runs/<first B0 run id>/error_maps_val/`. Without them it sees only the run's own maps, and its prompt says the B0 maps are missing. The copies in the repo have no error maps.
+3. Run `git update-index --skip-worktree notebooks/mh3_colab.ipynb` (per clone; see [notebooks/README.md](../notebooks/README.md)).
+4. Optional: make the speed table of your GPU (section 2.5). None exists yet. Without it the run works, but the agents don't know how many epochs a setting gets.
+5. For the analyst's B0 error maps, on the hub: copy the three hub B0 run folders (`B0-20261216-234517-aac645`, `B0-20261216-235327-66bffa`, `B0-20261217-000136-51717b`, listed in `results/split_v2/b0_summary.json` under `run_ids`) from the hub results folder where B0 was trained into `$MH3_RESULTS/runs/`. The analyst reads B0's error maps from `<R>/runs/<first B0 run id>/error_maps_val/`. Without them it sees only the run's own maps, and its prompt says the B0 maps are missing. The copies in the repo have no error maps.
 
 ### 2.2 Environment variables
 
@@ -104,6 +104,7 @@ What the flags mean (`python scripts/run_agent.py --help`):
 | `--cooldown` | `0` | seconds of pause between two training runs; 0 = off (default) |
 | `--max-gpu-c` | `0` | heat guard: GPU temperature limit in °C; 0 = off (default) |
 | `--results-dir` | not set | overrides `MH3_RESULTS`; leave it out and set `MH3_RESULTS` |
+| `--remote` | off by default | train on the remote worker; needs `MH3_REMOTE_GPU` and `MH3_REMOTE_TOKEN`, which `scripts/colab.py run` sets |
 | `--fake-run` | not set | fake scores, no GPU; needs `--results-dir` (a dry run of the LLM side) |
 | `--no-literature`, `--skills-dir` | not set | literature off; another skills folder |
 
@@ -111,9 +112,9 @@ There is **no seed flag**: the loop trains every try with seed 0 (`loop_v2.py`).
 
 **Cooldown and heat guard.** With `--cooldown S`, the loop waits until S seconds have passed since the last run ended. With `--max-gpu-c L`, the loop waits before a run until the GPU is below L °C, and pauses the training process while the GPU is at L or above. A pause uses up the 8-minute budget, so it changes the compute conditions. The 17 Dec v1.2.1 runs had neither, so both are 0 above to keep the conditions the same (R9: "same ... compute conditions"). Both only work in loop v2.
 
-**Remote worker.** `scripts/run_agent.py` always trains on the local GPU of the machine it runs on. It never uses the remote worker (`MH3_REMOTE_GPU`). Only `scripts/agent_gui.py` uses the remote worker, and it runs loop v1 only.
+**Remote worker.** With `--remote`, `run_agent.py` runs on your machine and every training job goes to the Colab worker. Use the B0 summary of the worker's GPU, for an A100 `results/colab_a100/b0_summary.json`. This is how the three v3 runs were made. Commands: [README](../README.md); what runs where: [notebooks/README.md](../notebooks/README.md). Without the flag it trains on the local GPU.
 
-**Platform check.** Before the first try, `run_agent.py` reads the local GPU name and compares it with the summary's `device`. A different GPU stops the run with "B0 summary is from <a>, this run trains on <b>: make a B0 on this platform first". A summary without `device` prints "B0 summary has no device: platform not checked" and goes on.
+**Platform check.** Before the first try, `run_agent.py` reads the name of the GPU that trains (local, or the worker's with `--remote`) and compares it with the summary's `device`. A different GPU stops the run with "B0 summary is from <a>, this run trains on <b>: make a B0 on this platform first". A summary without `device` prints "B0 summary has no device: platform not checked" and goes on.
 
 ### 2.4 Resume after a crash
 
@@ -128,7 +129,7 @@ The limit: the passage texts the researcher read are cached per machine in `~/.c
 
 ### 2.5 A new platform: B0 summary and speed table
 
-Every GPU needs its own B0 summary and speed table, because training speed and the B0 score depend on the GPU. `<platform>` is a folder name under `results/`. The hub V100 uses `split_v2` (both files already sit in `results/split_v2/` once the speed table is made).
+Every GPU needs its own B0 summary and speed table, because training speed and the B0 score depend on the GPU. `<platform>` is a folder name under `results/`. The hub V100 uses `split_v2`, the Colab A100 uses `colab_a100`. Both have a B0 summary and no speed table yet.
 
 **B0 summary** (3 runs of about 10 minutes each):
 
@@ -156,39 +157,7 @@ At the end, `speed_table.py` prints the `menu_facts.py` command to run next. `sp
 
 ## 3. How it works
 
-1. **Start.** Code checks the platform and the skill manifest, reads the logbook and the memory file.
-2. **Research phase** (once per track, before try 1). The researcher gets a fixed question and its own budget of 12 literature calls. It writes a brief (claims with passage ids, open questions, failed calls) to memory.
-3. **Per try**, inside one main agent session that lasts the whole track:
-   1. The main agent reads the state (best configuration, scores, runs so far, epochs and curves, keep rule, memory). It may call `ask_researcher` (4 literature calls per try) and `inspect_errors`.
-   2. The main agent proposes 2 to 3 cards with `run_experiment`.
-   3. Code checks every card: only menu settings, not run before, quotes verbatim from served passages, expected gain at or above the keep threshold, interactions note when several settings change, every passage id cited. A failing card is dropped; when none is left, the call is rejected and no run is used. Code also states the expected epochs in 8 minutes.
-   4. The critic ranks the remaining cards and picks one (`go`), or sends them back once (`revise`). A failed critic is never an approval: no run.
-   5. Training: 8 minutes on the local GPU, seed 0. Code scores it, applies the keep rule, gives the verdict on the prediction and writes the logbook row and a `decision` to memory.
-   6. The main agent calls `analyse_run`. The analyst reads the scores, the per-field facts and the error maps of the worst fields as images, and returns observations, candidate causes and an open question that names no setting.
-4. **End.** After 4 tries, or when the main agent calls `finish`.
-
-Which role does what:
-
-| Role | Step | Tools |
-|---|---|---|
-| main | plans, proposes cards, decides | `ask_researcher`, `run_experiment`, `analyse_run`, `show_state`, `inspect_errors`, `finish`; in B3 also `choose_model` |
-| researcher | research phase, literature questions | `search_papers`, `read_paper` (Nick's tool), submits findings |
-| critic | checks the cards' method, picks one | submits a review |
-| analyst | reads a finished run's errors | submits an analysis |
-
-**Models** (`src/mh3/agent/models.py`):
-
-| Role | B2 | B3 (start) | Effort |
-|---|---|---|---|
-| main | `claude-opus-5-5` | `claude-opus-5-5` | medium |
-| researcher | `claude-opus-5-5` | `claude-sonnet-5-5` | low |
-| critic | `claude-opus-5-5` | `claude-sonnet-5-5` | low |
-| analyst | `claude-opus-5-5` | `claude-haiku-5-5` | low |
-
-How B3 changes models:
-- **Code:** after a failed call of a role (model error, no answer, call limit), the next call of that role uses the next model up the ladder Haiku, Sonnet, Opus. A success resets the role to its start model.
-- **Main agent:** it can call `choose_model(role, model, reason)` for the researcher, analyst or critic. It decides from each role's call history (calls, errors, tokens, seconds, cost, rejected cards, calls used of the limit), never from scores. The main agent keeps its own model for the whole track. Every choice is logged with its reason in `model_choices`.
-- B2 has no `choose_model` tool and no model-choice skill.
+Steps, roles, models and what each role sees: [agent-loop.md](agent-loop.md).
 
 ## 4. Where is what
 
@@ -260,7 +229,7 @@ python scripts/make_results.py --figures figures            # <R>/results.md, fi
 - `make_results.py` writes the table to `<R>/results.md` and the figures to `--figures` (default `figures/`, a tracked folder). The error-map figure needs the data and the prediction images on the same machine.
 - `check_track.py --track <B2|B3> --results-dir <R>` prints the per-try numbers and checks the gates.
 - `summarize_track.py --track <track>` gives mean and std over the rows with status ok.
-- `harness/build.py --register v3.0.0` records the version in the registry from the working tree. It rewrites only `harness/registry/versions/v3.0.0/` and the v3.0.0 entries in `index.json` and `bundle.js`; see section 7.
+- `harness/build.py --register v3.0.0` records the version in the registry from the working tree, which must match the version's commit. It rewrites only `harness/registry/versions/v3.0.0/` and the v3.0.0 entries in `index.json` and `bundle.js`.
 
 **Which field to quote** (proposal section 5):
 
@@ -298,11 +267,11 @@ For "no script" quantities, sum the fields from the logbook yourself and say so 
 | Training time | `budget_s` in `B0_CONFIG`, `src/mh3/config.py` |
 | Models, effort, prices | `B2_MODEL`, `B3_DEFAULTS`, `EFFORT`, `PRICES`, `LADDER` in `src/mh3/agent/models.py` |
 
-Tries, training time, literature calls per try and the keep rule are team decisions (CLAUDE.md "Our project"): change them only with the team.
+Tries, training time, literature calls per try and the keep rule are team decisions (`.claude/CLAUDE.md`, "Our project"): change them only with the team.
 
 **Regenerate the menu facts** after a change to the training code or a new speed table: `python scripts/menu_facts.py --platform split_v2 --write`, then `pytest tests/test_briefing.py`.
 
-**Which version step** (repo CLAUDE.md):
+**Which version step** ([.claude/CLAUDE.md](../.claude/CLAUDE.md)):
 
 | Change | Step |
 |---|---|
@@ -311,26 +280,17 @@ Tries, training time, literature calls per try and the keep rule are team decisi
 | Logging, fixes that change no decision | **patch** (v3.0.0 to v3.0.1) |
 | A bigger settings menu, another GPU or data | environment: recorded, not a version |
 
-A version that runs on the real data gets an entry in `VERSIONS` in `harness/build.py`. Once the registry part of Task 14 lands, `python harness/build.py --register <version>` records it without the hub folder.
+A version that runs on the real data gets an entry in `VERSIONS` in `harness/build.py`. `python harness/build.py --register <version>` records it without the hub folder.
 
 **The leakage rule for any text the agent reads** (briefing, skills, prompts, tool descriptions, menu facts): it never calls a setting value good or bad, and it never contains a result the agent did not produce itself. State what an option does, never its effect on the score. B2 and B3 read the same texts.
 
 ## 7. Known limits
 
-Left for Andrei:
-- **Speed table on the hub** (section 2.5), then `menu_facts.py --write` and the commit. Until then the agent is told the epochs are not measured.
-- **The comparison run on the GPU** (plan Task 15 Step 6): hub V100, seed 0, 4 tries, 8 minutes, B2 then B3, with the commands of section 2.3. Only with the team's go.
-- **Two ranking tests of the literature tool** on real papers (plan Task 13) need an OpenAlex key and were not written.
-- **Registry:** v3.0.0 is registered with the status "registered, runs pending". Set the commit hash of v3.0.0 in `VERSIONS` in `harness/build.py` (now `None`, built from the working tree) to the commit the hub checks out, rerun `python harness/build.py --register v3.0.0`, and add the runs to `RUNS` after the comparison run. Note: a full `python harness/build.py --hub <folder>` deletes and rebuilds `harness/registry/`.
-- **Packet replay** (plan Task 15 Step 3, `docs/analysis/replay/v3/RESULT.md`): 6 of 8 cards differ from the v1.2 blind cards, so that half of the criterion is met. The literature half (a card cites a method paper outside the 4 old papers) is not met, because the blind agents had no literature tool. Rerun the replay with the literature tool once an OpenAlex key is there.
-- **On each clone:** `git update-index --skip-worktree notebooks/mh3_colab.ipynb`. Undo with `--no-skip-worktree`.
-
-Open risks:
-- `scripts/agent_gui.py` (loop v1, remote worker) has **no platform check**. Use `run_agent.py` for real runs.
-- The analyst is told not to name settings, but **code does not check** its answer.
-- **Heat guard and cooldown are off by default.** Turning them on changes the compute conditions.
-- **`.gitignore` does not cover** `results/agent_memory`, `results/agent_traces`, `results/literature`, `results/logbook` or weights under a sub-folder. Keep `MH3_RESULTS` outside the repo.
-- **The 12-call research phase differs from the team decision "4 calls per try"** in CLAUDE.md. Andrei agreed on 18 Dec, but the team must be told before the comparison run.
-- **Loop v1 keeps its own schemas.** `loop.py` uses `AnalysisV1` and the v1 card, so v1 behaves as it did. Loop v2 has its own card class, `CardV3`, in `src/mh3/agent/card.py`.
-- A crash in the middle of a try leaves a run folder without a logbook row, and its LLM cost is in no row.
-- No script sums `human_minutes`, `wall_seconds`, `llm.seconds` or `llm.errors`; setup effort has no field.
+- **No speed table exists for any GPU yet** (section 2.5), so agents are told "expected epochs: not measured on this platform".
+- v3.0.0 ran only on a Colab A100. v1.2.1 ran on the hub V100. Their scores can't be compared directly, only each with its own B0.
+- The 12 calls of the research phase come on top of the team's "4 literature calls per try". They are the same for B2 and B3.
+- The analyst is told not to name settings, but code doesn't check its answer.
+- The logbook misses the main agent's last 2 calls of a run. A crash in the middle of a try leaves a run folder without a row, and its LLM cost is in no row.
+- `scripts/agent_gui.py` starts the old loop v1 and has no platform check. Use `run_agent.py` for real runs and `watch_agent.py` to watch them.
+- `.gitignore` doesn't cover `results/agent_memory`, `results/agent_traces`, `results/literature` or `results/logbook`. Keep `MH3_RESULTS` outside the repo.
+- `harness/build.py` without `--register` deletes and rebuilds `harness/registry/`. It needs the hub results folder and two old remote branches.

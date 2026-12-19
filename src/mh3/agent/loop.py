@@ -1,4 +1,4 @@
-"""The agent loop for B2 and B3 (T5). Design and decisions: docs/t5-agent-design.md.
+"""The agent loop for B2 and B3 (T5). Design and decisions: .claude/plans/t5-agent-design.md.
 
 One try:  propose (main agent, may ask the researcher sub-agent) -> code checks the card (menu, history,
 quotes) -> critic (method only, may send it back once) -> run (8 min on the GPU) -> code scores, applies

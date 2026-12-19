@@ -15,7 +15,7 @@ ROLES = ("main", "researcher", "critic", "analyst")
 PRICES = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
 LADDER = ["claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5"]  # escalation order, cheapest first
 
-B2_MODEL = "claude-opus-5-5"  # decision D3 in docs/t5-agent-design.md (open: team)
+B2_MODEL = "claude-opus-5-5"  # decision D3 in .claude/plans/t5-agent-design.md
 B3_DEFAULTS = {  # decision D4 (open: team)
     "main": ("claude-opus-5-5", "plans the try and decides; the hardest reasoning"),
     "researcher": ("claude-sonnet-5-5", "reads passages and copies quotes; much text, moderate reasoning"),

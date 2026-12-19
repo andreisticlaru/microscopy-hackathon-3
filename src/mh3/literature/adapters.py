@@ -2,7 +2,7 @@
 
 LangChain (team decision, plan T5/T6):
     tools = langchain_tools(lit); model = model.bind_tools(tools)
-Anthropic SDK directly (David's scripts/agent_loop.py uses it today):
+Anthropic SDK directly:
     tools = anthropic_tools(); ... results = run_anthropic_tool_uses(lit, response.content)
 """
 

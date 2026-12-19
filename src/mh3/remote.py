@@ -3,9 +3,9 @@
 On the GPU machine (the Colab notebook starts this, behind a tunnel):
     python -m mh3.remote serve --port 8800 --token <secret>
 
-On the laptop, set MH3_REMOTE_GPU=<tunnel url> and MH3_REMOTE_TOKEN=<secret>; the agent console
-(scripts/agent_gui.py) then passes remote_runner to the loop instead of mh3.runner.run_experiment
-(scripts/run_agent.py does not: it always trains on its own machine). Same signature,
+On the laptop, set MH3_REMOTE_GPU=<tunnel url> and MH3_REMOTE_TOKEN=<secret> (scripts/colab.py does it), then
+scripts/run_agent.py --remote passes remote_runner to the loop instead of mh3.runner.run_experiment
+(scripts/agent_gui.py, loop v1, does so whenever MH3_REMOTE_GPU is set). Same signature,
 same RunResult: the loop does not know the difference. train.log is mirrored into the laptop's
 runs/<run_id>/ as it grows, so the console's training view works unchanged.
 
